@@ -5,6 +5,8 @@
     v-else
     class="dots-ui media pb-component"
     :class="`is-${state}`"
+    :data-manifest-id="readyFacsimile?.manifestId"
+    :data-canvas-id="readyFacsimile?.canvasId"
   >
     <article class="pb">
       <div class="pb-label">
@@ -99,6 +101,8 @@ export default {
 
   setup (props) {
     const mirador = inject('mirador', null)
+    // facsimileViewer "image": the image column beside the text instead of Mirador
+    const facsimileColumn = inject('facsimile-column', null)
     const layout = inject('variable-layout', null)
     const manifestsByUrl = inject('manifests-by-url', ref({}))
 
@@ -129,25 +133,31 @@ export default {
       return { state: 'absent' }
     })
     const state = computed(() => resolved.value.state)
+    // Its canvas once found: the image column follows the page read (use-reading-facsimile.js)
+    const readyFacsimile = computed(() => state.value === 'ready' ? resolved.value.facsimile : null)
 
     const goToCanvas = function (event) {
-      if (state.value !== 'ready' || !mirador) return
+      const isColumn = Boolean(facsimileColumn?.isEnabled.value)
+      if (state.value !== 'ready' || (!isColumn && !mirador)) return
       const { manifestId, canvasId, firstCanvasId } = resolved.value.facsimile
       // Mirador may not hold it yet: DocumentPage gives it the manifests once all are settled
-      if (resolved.value.manifest) mirador.receiveManifests?.([resolved.value.manifest])
+      if (!isColumn && resolved.value.manifest) mirador.receiveManifests?.([resolved.value.manifest])
 
       // Thumbnail y-position and scroll before mode change
       const imageThumbnail = event.target
       const imageThumbnailY = imageThumbnail.getBoundingClientRect().top
       const textScrollBefore = window.scrollY
 
-      // Mirador not created yet (the manifests still settling): showCanvas keeps the canvas for it
-      const currentCanvasId = Object.values(mirador.miradorStore?.getState().windows ?? {})[0]?.canvasId
+      const currentCanvasId = isColumn
+        ? facsimileColumn.canvas.value?.canvasId
+        // Mirador not created yet (the manifests still settling): showCanvas keeps the canvas for it
+        : Object.values(mirador.miradorStore?.getState().windows ?? {})[0]?.canvasId
       if (currentCanvasId === canvasId && layout.getViewMode() !== 'text-mode') {
         layout.changeViewMode('init')
-        mirador.setCanvasId(firstCanvasId)
+        if (!isColumn) mirador.setCanvasId(firstCanvasId)
       } else {
-        mirador.showCanvas(manifestId, canvasId)
+        if (isColumn) facsimileColumn.show(manifestId, canvasId)
+        else mirador.showCanvas(manifestId, canvasId)
         if (layout.getViewMode() === 'text-mode') {
           layout.changeViewMode('images-mode')
         }
@@ -167,6 +177,7 @@ export default {
 
     return {
       state,
+      readyFacsimile,
       goToCanvas,
       imageInfo
     }

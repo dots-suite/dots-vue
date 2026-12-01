@@ -436,6 +436,7 @@
       <div
         v-if="isLoading"
         class="document-views is-flex"
+        :class="{ 'has-facsimile-column': isImageViewer }"
       >
         <div
           v-if="!refId || refId && refId.length === 0"
@@ -486,7 +487,20 @@
           />
         </div>
         <div
-          v-if="isLoading && manifestIsAvailable"
+          v-if="isLoading && manifestIsAvailable && isImageViewer"
+          id="facsimile-column-view"
+          class="facsimile-column-view"
+          :style="facsimileColumnCssStyle"
+        >
+          <FacsimileColumn
+            :facsimile="facsimileCanvas"
+            :manifests="manifests"
+            :text-canvases="textCanvases"
+            @update:facsimile="chooseFacsimile"
+          />
+        </div>
+        <div
+          v-if="isLoading && manifestIsAvailable && !isImageViewer"
           id="mirador-view"
           class="mirador-view"
           :style="miradorViewCssStyle"
@@ -513,6 +527,7 @@
 import DocumentSource from '@/components/Document.vue'
 import DocumentMetadata from '@/components/DocumentMetadata.vue'
 import TOC from '@/components/TOC.vue'
+import FacsimileColumn from '@/components/FacsimileColumn.vue'
 import CollectionTOC from '@/components/CollectionTOC.vue'
 import DirectionArrows from '@/assets/images/DirectionArrows.vue'
 import IconLetterT from '@/assets/images/IconLetterT.vue'
@@ -521,6 +536,7 @@ import _ from 'lodash'
 
 import { useStore } from 'vuex'
 import useMirador from '@/composables/use-mirador'
+import useReadingFacsimile from '@/composables/use-reading-facsimile'
 import { getMetadataFromApi, getParentFromApi, getTOCFromApi, getAncestors } from '@/api/document'
 import { fetchManifest, findFacsimile, getCanvases, getManifestId, getManifestUrls } from '@/composables/iiif-manifest'
 
@@ -531,7 +547,7 @@ import {
   watch,
   provide,
   ref,
-  inject, nextTick, shallowRef } from 'vue'
+  inject, nextTick, onBeforeUnmount, shallowRef } from 'vue'
 
 import { useRoute } from 'vue-router'
 import { router } from '@/router'
@@ -561,6 +577,7 @@ export default {
     CollectionTOC,
     DocumentMetadata,
     DocumentSource,
+    FacsimileColumn,
     TOC,
     DirectionArrows,
     IconLetterT,
@@ -648,11 +665,28 @@ export default {
     const miradorViewCssStyle = computed(() => {
       return { marginTop: miradorViewBoundingTop.value + 'px' }
     })
+    // The image column's panel, in the visible part of its view: its top under the sticky navigation
+    // bar, its bottom above the window's or the view's own; shorter rather than cut off
+    const facsimileColumnPlace = ref(null)
+    const facsimileColumnCssStyle = computed(() => facsimileColumnPlace.value
+      ? { '--facsimile-top': facsimileColumnPlace.value.top + 'px', '--facsimile-height': facsimileColumnPlace.value.height + 'px' }
+      : {})
+    const updateFacsimileColumnPlace = function () {
+      const view = document.getElementById('facsimile-column-view')
+      if (!view) return
+      const rect = view.getBoundingClientRect()
+      if (!rect.height) return
+      const navigationBottom = Math.round(document.querySelector('nav.navigation-row')?.getBoundingClientRect().bottom || 0)
+      const top = Math.max(rect.top, navigationBottom) + 8
+      const bottom = Math.min(rect.bottom, window.innerHeight) - 8
+      facsimileColumnPlace.value = { top: Math.round(top - rect.top), height: Math.max(160, Math.floor(bottom - top)) }
+    }
 
     const updateMiradorTopPosition = function () {
       // Cf scrollBehavior in router index.js
       window.documentScrollY = window.scrollY;
 
+      updateFacsimileColumnPlace()
       const miradorView = document.getElementById('mirador-view')
       const textView = document.getElementById('text-view')
       if (miradorView && textView) {
@@ -899,8 +933,82 @@ export default {
     // provide an uninitialized instance of Mirador
     provide('mirador', miradorInstance)
     provide('manifests-by-url', manifestsByUrl)
+    // facsimileViewer "image": the facsimile beside the text at its own width, in place of Mirador
+    const isImageViewer = computed(() => collConfig.value?.facsimileViewer === 'image')
+    // The canvas shown by that column, { manifestId, canvasId }
+    const facsimileCanvas = ref({ manifestId: '', canvasId: '' })
+    const setFacsimileCanvas = ({ manifestId, canvasId, align = 'start' }) => {
+      if (facsimileCanvas.value.canvasId !== canvasId) facsimileCanvas.value = { manifestId, canvasId, align }
+    }
 
     const layout = inject('variable-layout')
+    // The column follows the page read while the text is shown, the column too or not: text only
+    // (responsive), the images button then opens it on that page; images only, the text hidden
+    // has no page read
+    const readingFacsimile = useReadingFacsimile({
+      enabled: computed(() => isImageViewer.value && layout.getViewMode() !== 'images-mode'),
+      onRead: setFacsimileCanvas
+    })
+    // The column shown, then its view resized (the text built): the panel placed again
+    let facsimileColumnObserver = null
+    watch(
+      () => [isImageViewer.value && manifestIsAvailable.value, layout.getViewMode()],
+      async () => {
+        await nextTick()
+        updateFacsimileColumnPlace()
+        facsimileColumnObserver?.disconnect()
+        const view = document.getElementById('facsimile-column-view')
+        facsimileColumnObserver = view ? new ResizeObserver(updateFacsimileColumnPlace) : null
+        facsimileColumnObserver?.observe(view)
+      },
+      { immediate: true }
+    )
+    onBeforeUnmount(() => facsimileColumnObserver?.disconnect())
+    // ◀ ▶ of the column: the text goes to that page; images only, the text hidden waits for
+    // its return (below)
+    const chooseFacsimile = (facsimile) => {
+      setFacsimileCanvas(facsimile)
+      if (layout.getViewMode() === 'images-mode') readingFacsimile.hold()
+      else readingFacsimile.choose(facsimile.canvasId)
+    }
+    // Images only: the column at its place under the navigation bar, the page having kept the
+    // scroll of the text, far below in a long one. The text again: at the page of the image shown
+    watch(() => layout.getViewMode(), async (mode, previousMode) => {
+      if (!isImageViewer.value || !manifestIsAvailable.value) return
+      await nextTick()
+      if (mode === 'images-mode') {
+        const view = document.getElementById('facsimile-column-view')
+        if (!view) return
+        // The bar sticks to the top of the window once scrolled to the view: its height, not its
+        // place now, which went up with the text left behind
+        const navigationHeight = document.querySelector('nav.navigation-row')?.offsetHeight ?? 0
+        window.scrollTo({ top: Math.max(0, view.getBoundingClientRect().top + window.scrollY - navigationHeight), behavior: 'instant' })
+      } else if (previousMode === 'images-mode' && facsimileCanvas.value.canvasId) {
+        readingFacsimile.choose(facsimileCanvas.value.canvasId, 'instant')
+      }
+    }, { flush: 'post' })
+    // The canvases of the text shown, in its order, once each: the column browses them only
+    const textCanvases = computed(() => {
+      if (!isImageViewer.value) return []
+      const ids = new Set()
+      return textFacsimiles.value.reduce((canvases, { image, manifestUrl }) => {
+        const facsimile = findFacsimile(manifests.value, image, manifestUrl)
+        if (facsimile && !ids.has(facsimile.canvasId)) {
+          ids.add(facsimile.canvasId)
+          canvases.push({ manifestId: facsimile.manifestId, canvasId: facsimile.canvasId })
+        }
+        return canvases
+      }, [])
+    })
+    provide('facsimile-column', {
+      isEnabled: isImageViewer,
+      canvas: facsimileCanvas,
+      // A thumbnail of the text: its canvas holds, the text stays
+      show: (manifestId, canvasId) => {
+        setFacsimileCanvas({ manifestId, canvasId })
+        readingFacsimile.hold()
+      }
+    })
 
     const getCurrentItem = async (origin, route) => {
       if (route.params.id) {
@@ -1688,6 +1796,7 @@ export default {
       manifests.value = loaded
       manifest.value = entry.data
       openedCanvasId = canvasId
+      facsimileCanvas.value = { manifestId: getManifestId(entry.data), canvasId }
       manifestStatus.value = settledStatus()
 
       if (miradorInstance.miradorStore) {
@@ -2024,6 +2133,7 @@ export default {
       const appView = document.getElementById('app')
       appView.addEventListener('scroll', updateMiradorTopPosition)
       window.addEventListener('scroll', updateMiradorTopPosition)
+      window.addEventListener('resize', updateMiradorTopPosition)
       layout.isTOCMenuOpened.value = false
       layout.changeViewMode('init')
 
@@ -2039,6 +2149,7 @@ export default {
       }
       appView.removeEventListener('scroll', updateMiradorTopPosition)
       window.removeEventListener('scroll', updateMiradorTopPosition)
+      window.removeEventListener('resize', updateMiradorTopPosition)
 
       window.removeEventListener('resize', onResize)
       document.body.removeEventListener('click', closeTOC);
@@ -2059,8 +2170,13 @@ export default {
       getViewMode: layout.getViewMode,
       viewModeCssClass: layout.viewModeCssClass,
       miradorViewCssStyle,
+      facsimileColumnCssStyle,
       miradorContainer,
       miradorImageError,
+      isImageViewer,
+      facsimileCanvas,
+      chooseFacsimile,
+      textCanvases,
       breadcrumbEl,
       crumbsWithEllipsis,
       collCrumbsWithEllipsis,
@@ -2491,12 +2607,39 @@ export default {
   visibility: hidden;
   max-width: calc(100vw - 20px);
 }
+/* The hidden text kept within its box: overflowing, it made the page as tall as the text, empty */
+.images-mode .text-view {
+  overflow: hidden;
+}
 .text-mode .mirador-view {
   flex: 100% 0 0;
 }
 .text-and-images-mode .text-view,
 .text-and-images-mode .mirador-view {
   flex: 50% 0 0;
+}
+/* Image column: as wide as its image, at most half; the text takes the rest */
+/* As tall as the text, at least the window: the panel inside follows the scroll (facsimileColumnCssStyle) */
+.facsimile-column-view {
+  position: relative;
+  min-height: calc(100dvh - 80px);
+}
+.text-mode .facsimile-column-view {
+  display: none;
+}
+/* Images only: the panel centred */
+.images-mode .facsimile-column-view {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: flex-start;
+  justify-content: center;
+}
+.text-and-images-mode .has-facsimile-column .text-view {
+  flex: 1 1 0;
+}
+.text-and-images-mode .facsimile-column-view {
+  flex: 0 0 auto;
+  max-width: 50%;
 }
 /* Keeps its half: wide content (a table) scrolls here instead of pushing the viewer out */
 .text-and-images-mode .document-views .text-view {
@@ -3235,12 +3378,20 @@ ul.breadcrumb-top > li:nth-child(10) { z-index: 1; }
     max-height: 100dvh;
   }
 
-  .text-and-images-mode .document-views .mirador-view {
+  /* Text or images, not both: the viewer (Mirador or the image column) gives way to the text */
+  .text-and-images-mode .document-views .mirador-view,
+  .text-and-images-mode .document-views .facsimile-column-view {
     display: none;
   }
 
-  .text-and-images-mode .document-views .text-view {
+  .text-and-images-mode .document-views .text-view,
+  .text-and-images-mode .document-views.has-facsimile-column .text-view {
     flex: 100% 0 0;
+  }
+
+  /* Images only: the image column takes the width, as Mirador */
+  .images-mode .facsimile-column-view {
+    min-height: calc(100dvh - 170px);
   }
 
   .text-mode .controls {

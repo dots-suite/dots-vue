@@ -1,6 +1,7 @@
 {
   "genericConf": {
     "mediaTypeEndpoint": "tei",
+    "facsimileViewer": "mirador",
     "homePageSettings": {
       "favicon": "favicon.ico",
       "appNavBar": {

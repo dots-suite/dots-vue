@@ -42,19 +42,46 @@ const getServiceId = resource => {
   return service?.id ?? service?.['@id']
 }
 
-// [{ id, imageId, serviceId }] for each canvas, whatever the version
+// A label in either version: a string, or a language map ({ fr: ['p. 3'] })
+const getLabel = label => {
+  if (!label || typeof label === 'string') return label ?? ''
+  return Object.values(label).flat()[0] ?? ''
+}
+
+// [{ id, imageId, serviceId, width, height, label }] for each canvas, whatever the version;
+// width and height are the image's own, else the canvas's
 export function getCanvases (manifest) {
   if (Array.isArray(manifest?.items)) {
     return manifest.items.map(canvas => {
       const body = canvas.items?.[0]?.items?.[0]?.body
-      return { id: canvas.id, imageId: body?.id, serviceId: getServiceId(body) }
+      return {
+        id: canvas.id,
+        imageId: body?.id,
+        serviceId: getServiceId(body),
+        width: body?.width ?? canvas.width,
+        height: body?.height ?? canvas.height,
+        label: getLabel(canvas.label)
+      }
     })
   }
 
   return (manifest?.sequences?.[0]?.canvases ?? []).map(canvas => {
     const resource = canvas.images?.[0]?.resource
-    return { id: canvas['@id'], imageId: resource?.['@id'], serviceId: getServiceId(resource) }
+    return {
+      id: canvas['@id'],
+      imageId: resource?.['@id'],
+      serviceId: getServiceId(resource),
+      width: resource?.width ?? canvas.width,
+      height: resource?.height ?? canvas.height,
+      label: getLabel(canvas.label)
+    }
   })
+}
+
+// URL of a canvas's image at a given width, through its image service when it has one
+export function getCanvasImageUrl (canvas, width) {
+  if (canvas?.serviceId && width) return `${canvas.serviceId.replace(/\/$/, '')}/full/${width},/0/default.jpg`
+  return canvas?.imageId ?? ''
 }
 
 // /{region}/{size}/{rotation}/{quality}.{format} of a IIIF Image API URL
