@@ -1196,12 +1196,18 @@ export default {
       }
       countEditorialTypes.value = collConfig.value.tableOfContentsSettings.countByCiteType
 
-      for (let i = 0; i < processFlatTOC.length; i += 1) {
-        if (processFlatTOC[i].level >= 0) {
-          processFlatTOC[i].children = processFlatTOC.filter(node => node.parent === processFlatTOC[i].identifier)
-          processFlatTOC[i].totalDescendants = processFlatTOC.filter(node => node.parent === processFlatTOC[i].identifier && countEditorialTypes.value.includes(node.citeType)).length
-        }
-      }
+      // Children grouped by parent in one pass: a filter of the whole TOC for each entry
+      // was quadratic, several seconds on a Du Cange letter (16,000 entries)
+      const childrenByParent = new Map()
+      processFlatTOC.forEach((node) => {
+        if (!childrenByParent.has(node.parent)) childrenByParent.set(node.parent, [])
+        childrenByParent.get(node.parent).push(node)
+      })
+      const countedCiteTypes = countEditorialTypes.value ?? []
+      processFlatTOC.filter(item => item.level >= 0).forEach((node) => {
+        node.children = childrenByParent.get(node.identifier) ?? []
+        node.totalDescendants = node.children.filter(child => countedCiteTypes.includes(child.citeType)).length
+      })
 
       processFlatTOC.filter(item => item.level >= 0).forEach(node => countDescendants(node))
       if (editorialTypesIsValid.value) {
@@ -1261,8 +1267,8 @@ export default {
           }
         }
       }
-      const toEditIds = processFlatTOC.filter(item => item.editorialLevelIndicator === 'toEdit').map(node => node.identifier)
-      processFlatTOC.filter(item => toEditIds.includes(item.parent)).forEach(node => {
+      const toEditIds = new Set(processFlatTOC.filter(item => item.editorialLevelIndicator === 'toEdit').map(node => node.identifier))
+      processFlatTOC.filter(item => toEditIds.has(item.parent)).forEach(node => {
         flagDescendants(node, node.parent)
       })
       processFlatTOC.filter(item => !item?.url).forEach(node => {
