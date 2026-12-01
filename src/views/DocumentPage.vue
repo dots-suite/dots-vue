@@ -172,7 +172,7 @@
                             v-if="flatTOC.length > 0"
                             :key="arianeDocument"
                             :is-doc-project-id-included="isDocProjectIdInc"
-                            :toc="flatTOC.filter(n => n.level > 0)"
+                            :toc="tocEntries"
                             :maxcitedepth="TOC_DEPTH"
                             :refid="refId"
                           />
@@ -425,7 +425,7 @@
               <TOC
                 :key="arianeDocument"
                 :is-doc-project-id-included="isDocProjectIdInc"
-                :toc="leftTOCFragmentIsDocument && refId ? flatTOC.filter(n => n.ancestor_editorialLevel === refId) : flatTOC.filter(n => n.level > 0)"
+                :toc="leftTOC"
                 :maxcitedepth="TOC_DEPTH"
                 :refid="refId"
               />
@@ -698,6 +698,14 @@ export default {
         : 0
     )
     const flatTOC = ref([])
+    // The entries given to the TOCs, the same array as long as flatTOC does not change:
+    // an array built in the template is a new prop at each render, which renders the TOC again
+    const tocEntries = computed(() => flatTOC.value.filter(n => n.level > 0))
+    const leftTOC = computed(() =>
+      leftTOCFragmentIsDocument.value && refId.value
+        ? flatTOC.value.filter(n => n.ancestor_editorialLevel === refId.value)
+        : tocEntries.value
+    )
     const topTOC = ref([])
     const bottomTOC = ref([])
 
@@ -1975,9 +1983,12 @@ export default {
           const linkRect = currentLink.getBoundingClientRect()
           const windowHeight = window.innerHeight;
 
+          const top = htmlTOC.scrollTop + linkRect.top - windowHeight / 2 + linkRect.height / 2
+          // Smooth over a short distance only: a long one (opening the panel on an entry far down)
+          // would be slow, and would end on edges of the TOC window widening it under the scroll
           htmlTOC.scrollTo({
-            top: htmlTOC.scrollTop + linkRect.top - windowHeight / 2 + linkRect.height/ 2,
-            behavior: 'smooth'
+            top,
+            behavior: Math.abs(top - htmlTOC.scrollTop) < htmlTOC.clientHeight ? 'smooth' : 'instant'
           })
         }
       })
@@ -2080,6 +2091,8 @@ export default {
       currentLevel,
       documentType,
       flatTOC,
+      tocEntries,
+      leftTOC,
       topTOC,
       bottomTOC,
       arianeCollection,

@@ -1,17 +1,26 @@
 <template>
-  <ul class="tree" id="toc-tree">
+  <ul
+    id="toc-tree"
+    class="tree"
+    :class="{ 'is-windowed': isWindowed }"
+  >
+    <li
+      v-if="renderedStart > 0"
+      ref="windowTop"
+      class="toc-window-edge"
+      aria-hidden="true"
+    />
     <template
-      v-for="(item, index) in componentTOC"
-      :key="index"
+      v-for="(item, offset) in renderedEntries"
+      :key="item.identifier"
     >
       <li
-        v-if="item.show"
         :style="`margin-left: ${ (item.level -1) * 15 }px;`"
         :class="{
           'is-current-parent': isCurrentItem(item),
           'more': item.level < maxcitedepth && item.children && item.children.length > 0,
-          'sublist-first': isSubListFirst(index),
-          'sublist-last': isSubListLast(index)
+          'sublist-first': isSubListFirst(renderedStart + offset),
+          'sublist-last': isSubListLast(renderedStart + offset)
         }"
       >
         <div class="li container">
@@ -42,6 +51,12 @@
         </div>
       </li>
     </template>
+    <li
+      v-if="renderedEnd < visibleEntries.length"
+      ref="windowBottom"
+      class="toc-window-edge"
+      aria-hidden="true"
+    />
   </ul>
   <nav id="toc-tree-navigation" class="is-hidden">
     <button
@@ -62,7 +77,7 @@
 
 <script>
 
-import {nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { router } from '@/router'
 import store from '@/store'
@@ -124,21 +139,17 @@ export default {
       })
     }
 
-    // The tree is a flat list indented by level: a sub-list starts at a visible item deeper
-    // than the previous visible one, and ends at a visible item deeper than the next one
-    const visibleNeighbour = (index, step) => {
-      for (let i = index + step; i >= 0 && i < componentTOC.value.length; i += step) {
-        if (componentTOC.value[i].show) return componentTOC.value[i]
-      }
-      return null
-    }
+    // The entries shown, those of the expanded levels: the tree is a flat list indented by level
+    const visibleEntries = computed(() => componentTOC.value.filter(item => item.show))
+
+    // A sub-list starts at an entry deeper than the previous one, and ends at an entry deeper than the next one
     const isSubListFirst = (index) => {
-      const previous = visibleNeighbour(index, -1)
-      return !!previous && previous.level < componentTOC.value[index].level
+      const previous = visibleEntries.value[index - 1]
+      return !!previous && previous.level < visibleEntries.value[index].level
     }
     const isSubListLast = (index) => {
-      const next = visibleNeighbour(index, 1)
-      return !!next && next.level < componentTOC.value[index].level
+      const next = visibleEntries.value[index + 1]
+      return !!next && next.level < visibleEntries.value[index].level
     }
 
     const toggleExpanded = (id) => {
@@ -192,47 +203,28 @@ export default {
           }
         }
       }
+      // Folds an entry; if it was expanded, its descendants are hidden. Its state is read before
+      // being reset: read after, it never hid them, and the arrow closed over visible children
+      const collapse = (n) => {
+        const wasExpanded = expandedById.value[n.identifier]
+        if (wasExpanded) expandedById.value[n.identifier] = false
+        n.expanded = false
+        if (wasExpanded && n.children && n.children.length > 0 && n.level < maxCiteDepth.value) {
+          n.children.forEach(child => hideDescendants(child.identifier))
+        }
+      }
+      // The other branches are folded: never the entry clicked, which stays as it is.
+      // Each n is the entry itself: looking it up again in the TOC made these loops quadratic
+      // (some twenty seconds on the 10 000 entries of a Du Cange letter)
       if (item.ancestor_editorialLevel) {
         componentTOC.value.filter(node => node.ancestor_editorialLevel && (node.ancestor_editorialLevel !== item.ancestor_editorialLevel)).forEach((n) => {
-          if (expandedById.value[n.identifier]) {
-            expandedById.value[n.identifier] = false
-          }
-          componentTOC.value.find(node => node.identifier === n.identifier).expanded = false
-          componentTOC.value.find(node => node.identifier === n.identifier).show = false
-          if (n.children && n.children.length > 0 && n.level < maxCiteDepth.value) {
-            for (let i = 0; i < n.children.length; i += 1) {
-              if (expandedById.value[n.identifier]) {
-                hideDescendants(n.children[i].identifier)
-              }
-            }
-          }
+          collapse(n)
+          n.show = false
         })
-        componentTOC.value.filter(node => !node.ancestor_editorialLevel && (node.identifier !== item.ancestor_editorialLevel)).forEach((n) => {
-          if (expandedById.value[n.identifier]) {
-            expandedById.value[n.identifier] = false
-          }
-          componentTOC.value.find(node => node.identifier === n.identifier).expanded = false
-          if (n.children && n.children.length > 0 && n.level < maxCiteDepth.value) {
-            for (let i = 0; i < n.children.length; i += 1) {
-              if (expandedById.value[n.identifier]) {
-                hideDescendants(n.children[i].identifier)
-              }
-            }
-          }
-        })
+        componentTOC.value.filter(node => !node.ancestor_editorialLevel && (node.identifier !== item.ancestor_editorialLevel)).forEach(collapse)
       } else {
-        componentTOC.value.filter(node => node.ancestor_editorialLevel !== item.identifier).forEach((n) => {
-          if (expandedById.value[n.identifier]) {
-            expandedById.value[n.identifier] = false
-            componentTOC.value.find(node => node.identifier === n.identifier).expanded = false
-            if (n.children && n.children.length > 0 && n.level < maxCiteDepth.value) {
-              for (let i = 0; i < n.children.length; i += 1) {
-                if (expandedById.value[n.identifier]) {
-                  hideDescendants(n.children[i].identifier)
-                }
-              }
-            }
-          }
+        componentTOC.value.filter(node => node.ancestor_editorialLevel !== item.identifier && node.identifier !== item.identifier).forEach((n) => {
+          if (expandedById.value[n.identifier]) collapse(n)
         })
       }
 
@@ -263,7 +255,76 @@ export default {
       }
     }
 
-    const isCurrentItem =(item) => route.hash === item.hash ? 'is-current' : !route.hash && item.identifier === currentRefId.value;
+    // The current entry, read from the route once per change rather than by each entry at render
+    // time: its hash when the route has one, else the current refId
+    const currentHash = computed(() => route.hash)
+    const isCurrentItem = (item) => currentHash.value
+      ? item.hash === currentHash.value
+      : item.identifier === currentRefId.value
+
+    // WINDOW: a long TOC (Du Cange: 10 000 entries for a letter) renders only a window of its
+    // visible entries, around the current one, widened on either side when the reader scrolls
+    // to its edge. A short one renders all its entries, and the browser search finds them all.
+    const WINDOW_THRESHOLD = 300
+    const WINDOW_STEP = 100
+    const isWindowed = computed(() => visibleEntries.value.length > WINDOW_THRESHOLD)
+    const windowStart = ref(0)
+    const windowEnd = ref(2 * WINDOW_STEP)
+    const renderedStart = computed(() => isWindowed.value ? Math.min(windowStart.value, visibleEntries.value.length) : 0)
+    const renderedEnd = computed(() => isWindowed.value ? Math.min(windowEnd.value, visibleEntries.value.length) : visibleEntries.value.length)
+    const renderedEntries = computed(() => visibleEntries.value.slice(renderedStart.value, renderedEnd.value))
+
+    // The window around an entry (its index among the visible entries): the current one, or
+    // one the reader looks for
+    const centerOn = (index) => {
+      windowStart.value = Math.max(0, index - WINDOW_STEP)
+      windowEnd.value = index + WINDOW_STEP + 1
+    }
+    const currentIndex = computed(() => visibleEntries.value.findIndex(isCurrentItem))
+    watch(currentIndex, (index) => {
+      if (index !== -1 && (index < renderedStart.value || index >= renderedEnd.value)) centerOn(index)
+    }, { immediate: true })
+
+    // An edge of the window coming into view widens it on its side. Entries added above would
+    // push down those the reader sees: the list scrolls back by the same amount
+    const windowTop = ref(null)
+    const windowBottom = ref(null)
+    const scrollContainerOf = (el) => {
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(node)
+        if (/auto|scroll/.test(overflowX + overflowY)) return node
+      }
+      return document.scrollingElement
+    }
+    const widenUp = () => {
+      const anchor = windowTop.value.nextElementSibling
+      const before = anchor.getBoundingClientRect()
+      windowStart.value = Math.max(0, renderedStart.value - WINDOW_STEP)
+      nextTick(() => {
+        if (!anchor.isConnected) return
+        const after = anchor.getBoundingClientRect()
+        scrollContainerOf(anchor).scrollBy(after.left - before.left, after.top - before.top)
+      })
+    }
+    const observeEdges = () => {
+      edgeObserver.disconnect()
+      for (const edge of [windowTop.value, windowBottom.value]) {
+        if (edge) edgeObserver.observe(edge)
+      }
+    }
+    const edgeObserver = new IntersectionObserver((entries) => {
+      let widened = false
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue
+        if (target === windowBottom.value) windowEnd.value = renderedEnd.value + WINDOW_STEP
+        else if (target === windowTop.value) widenUp()
+        widened = true
+      }
+      // Observed again, an edge still in view after the render widens the window further
+      if (widened) nextTick(observeEdges)
+    }, { rootMargin: '200px' })
+    watch([windowTop, windowBottom], observeEdges, { flush: 'post' })
+    onUnmounted(() => edgeObserver.disconnect())
 
     /**/
 
@@ -392,6 +453,13 @@ export default {
       isCurrentItem,
       isSubListFirst,
       isSubListLast,
+      isWindowed,
+      visibleEntries,
+      renderedStart,
+      renderedEnd,
+      renderedEntries,
+      windowTop,
+      windowBottom,
       toggleExpanded,
       componentTOC,
       scrollToPreviousColumn,
@@ -402,6 +470,17 @@ export default {
 </script>
 
 <style scoped>
+/* Window of a long TOC: its edges, watched to widen it, take no room; the list
+   keeps its scroll itself when entries are added above (see widenUp) */
+.tree.is-windowed {
+  overflow-anchor: none;
+}
+.tree .toc-window-edge {
+  height: 1px;
+  margin: 0;
+  break-inside: avoid;
+}
+
 /* Top TOC: columns */
 div.toc-area-content.toc-content .tree {
   columns: 3;
