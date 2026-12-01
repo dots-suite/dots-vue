@@ -522,7 +522,7 @@ import _ from 'lodash'
 import { useStore } from 'vuex'
 import useMirador from '@/composables/use-mirador'
 import { getMetadataFromApi, getParentFromApi, getTOCFromApi, getAncestors } from '@/api/document'
-import { fetchManifest, findFacsimile, getCanvases, getManifestUrls } from '@/composables/iiif-manifest'
+import { fetchManifest, findFacsimile, getCanvases, getManifestId, getManifestUrls } from '@/composables/iiif-manifest'
 
 import {
   computed,
@@ -1679,8 +1679,11 @@ export default {
     // Opens the first manifest of the text that loaded, on the first canvas the text cites in it
     let openedCanvasId = null
     const showManifests = (loaded) => {
-      const entry = textManifest(loaded)
-      const canvasId = textCanvasId(entry)
+      // A thumbnail clicked before Mirador was created: its canvas rather than the text's first
+      const requested = miradorInstance.miradorStore ? miradorInstance.takeRequestedCanvas() : null
+      const requestedEntry = requested && loaded.find(({ data }) => getManifestId(data) === requested.manifestId)
+      const entry = requestedEntry ?? textManifest(loaded)
+      const canvasId = requestedEntry ? requested.canvasId : textCanvasId(entry)
 
       manifests.value = loaded
       manifest.value = entry.data

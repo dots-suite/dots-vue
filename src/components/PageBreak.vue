@@ -141,7 +141,8 @@ export default {
       const imageThumbnailY = imageThumbnail.getBoundingClientRect().top
       const textScrollBefore = window.scrollY
 
-      const currentCanvasId = Object.values(mirador.miradorStore.getState().windows)[0]?.canvasId
+      // Mirador not created yet (the manifests still settling): showCanvas keeps the canvas for it
+      const currentCanvasId = Object.values(mirador.miradorStore?.getState().windows ?? {})[0]?.canvasId
       if (currentCanvasId === canvasId && layout.getViewMode() !== 'text-mode') {
         layout.changeViewMode('init')
         mirador.setCanvasId(firstCanvasId)

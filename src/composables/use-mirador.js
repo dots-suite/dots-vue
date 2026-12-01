@@ -53,6 +53,7 @@ export default function useMirador(container) {
     loadCollectionManifest,
     setCanvasId,
     showCanvas,
+    takeRequestedCanvas,
     resetView,
     dispatchAction,
     reactRoot: null,
@@ -318,8 +319,22 @@ export default function useMirador(container) {
     resetView()
   }
 
+  // Canvas demandé avant la création de Mirador (vignette du texte cliquée pendant le chargement des
+  // manifestes) : DocumentPage l'ouvre à la création, à la place du premier canvas du texte
+  let requestedCanvas = null
+  function takeRequestedCanvas() {
+    const canvas = requestedCanvas
+    requestedCanvas = null
+    return canvas
+  }
+
   // Une ressource peut avoir plusieurs manifestes : ouvre celui du canvas si besoin
   function showCanvas(manifestId, canvasId) {
+    if (!instance.miradorStore) {
+      requestedCanvas = { manifestId, canvasId }
+      return
+    }
+
     const openedManifestId = instance.miradorStore?.getState().windows[_windowId]?.manifestId
 
     if (openedManifestId === manifestId) {
