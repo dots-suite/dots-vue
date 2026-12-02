@@ -2647,6 +2647,19 @@ export default {
   min-width: 0;
   overflow-x: auto;
 }
+/* A percentage padding is taken from the width of .document-views, not of the text: 5% of it
+   is the 10% of the half the text has */
+@media screen and (min-width: 769px) {
+  .text-and-images-mode .document-views .text-view {
+    padding-left: 5%;
+    padding-right: 20px;
+  }
+  /* What the renderer hangs in the right margin (html.css) stays in the text; no specificity,
+     so that a collection custom CSS placing its own marks wins */
+  :where(.text-and-images-mode .text-view #article :is(.pb, .cb, .ed, .marginalia):not(.pb-component *)) {
+    margin-right: 0;
+  }
+}
 
 #article > span.error > b {
   display: none;
