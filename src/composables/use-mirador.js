@@ -1,4 +1,4 @@
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, shallowRef } from 'vue'
 import Mirador from 'mirador'
 import { miradorImageToolsPlugin } from 'mirador-image-tools'
 import { getCanvases, getManifestId } from '@/composables/iiif-manifest'
@@ -8,6 +8,8 @@ export default function useMirador(container) {
 
   // Désabonnement du watcher d'erreurs, réarmé à chaque initialize()
   let unsubscribeErrors = null
+  // Idem pour le suivi du canvas affiché
+  let unsubscribeCanvas = null
 
   const baseConfig = {
     windows: [],
@@ -43,9 +45,13 @@ export default function useMirador(container) {
   // An image shown in the window failed to load (its info.json): the manifest is there,
   // the image server is not. DocumentPage shows a message over the viewer.
   const imageError = ref(false)
+  // Le canvas affiché, { manifestId, canvasId } : DocumentPage y suit la navigation du lecteur
+  // dans Mirador (flèches, vignettes) pour mener le texte à la page
+  const shownCanvas = shallowRef(null)
 
   const instance = {
     imageError,
+    shownCanvas,
     retryImages,
     initialize,
     loadManifest,
@@ -77,11 +83,14 @@ export default function useMirador(container) {
       unsubscribeErrors()
       unsubscribeErrors = null
     }
+    unsubscribeCanvas?.()
+    unsubscribeCanvas = null
 
     const config = { ...baseConfig, id: container.value.id }
     instance.reactRoot = Mirador.viewer(config, { plugins: [...miradorImageToolsPlugin] })
     instance.miradorStore = instance.reactRoot.store
     watchErrors()
+    watchShownCanvas()
     const fillColor = getComputedStyle(document.documentElement)
       .getPropertyValue('--fill-color')
       .trim()
@@ -151,6 +160,15 @@ export default function useMirador(container) {
         console.warn('use-mirador IIIF request failed: ', id, String(errors[id]?.message ?? ''))
         instance.miradorStore.dispatch(Mirador.actions.removeError(id))
       })
+    })
+  }
+
+  function watchShownCanvas() {
+    shownCanvas.value = null
+    unsubscribeCanvas = instance.miradorStore.subscribe(() => {
+      const window = instance.miradorStore.getState().windows?.[_windowId]
+      if (window?.canvasId === shownCanvas.value?.canvasId && window?.manifestId === shownCanvas.value?.manifestId) return
+      shownCanvas.value = window?.canvasId ? { manifestId: window.manifestId, canvasId: window.canvasId } : null
     })
   }
 
@@ -349,6 +367,8 @@ export default function useMirador(container) {
       unsubscribeErrors()
       unsubscribeErrors = null
     }
+    unsubscribeCanvas?.()
+    unsubscribeCanvas = null
     if (instance.reactRoot) {
       instance.reactRoot.unmount()
       instance.reactRoot = null

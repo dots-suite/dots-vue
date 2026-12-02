@@ -935,19 +935,24 @@ export default {
     provide('manifests-by-url', manifestsByUrl)
     // facsimileViewer "image": the facsimile beside the text at its own width, in place of Mirador
     const isImageViewer = computed(() => collConfig.value?.facsimileViewer === 'image')
-    // The canvas shown by that column, { manifestId, canvasId }
+    // The canvas of the page read or chosen, { manifestId, canvasId }: shown by the column,
+    // or by Mirador which follows it too
     const facsimileCanvas = ref({ manifestId: '', canvasId: '' })
     const setFacsimileCanvas = ({ manifestId, canvasId, align = 'start' }) => {
       if (facsimileCanvas.value.canvasId !== canvasId) facsimileCanvas.value = { manifestId, canvasId, align }
     }
 
     const layout = inject('variable-layout')
-    // The column follows the page read while the text is shown, the column too or not: text only
-    // (responsive), the images button then opens it on that page; images only, the text hidden
-    // has no page read
+    // The viewer (the column or Mirador) follows the page read while the text is shown, the viewer
+    // too or not: text only (responsive), the images button then opens it on that page; images
+    // only, the text hidden has no page read
+    const isViewerShown = () => String(layout.getViewMode()).includes('images')
     const readingFacsimile = useReadingFacsimile({
-      enabled: computed(() => isImageViewer.value && layout.getViewMode() !== 'images-mode'),
-      onRead: setFacsimileCanvas
+      enabled: computed(() => manifestIsAvailable.value && layout.getViewMode() !== 'images-mode'),
+      onRead: (facsimile) => {
+        setFacsimileCanvas(facsimile)
+        if (!isImageViewer.value && isViewerShown()) miradorInstance.showCanvas(facsimile.manifestId, facsimile.canvasId)
+      }
     })
     // The column shown, then its view resized (the text built): the panel placed again
     let facsimileColumnObserver = null
@@ -964,19 +969,31 @@ export default {
       { immediate: true }
     )
     onBeforeUnmount(() => facsimileColumnObserver?.disconnect())
-    // ◀ ▶ of the column: the text goes to that page; images only, the text hidden waits for
-    // its return (below)
+    // ◀ ▶ of the column, or a canvas chosen in Mirador: the text goes to that page; images only,
+    // the text hidden waits for its return (below)
     const chooseFacsimile = (facsimile) => {
       setFacsimileCanvas(facsimile)
       if (layout.getViewMode() === 'images-mode') readingFacsimile.hold()
       else readingFacsimile.choose(facsimile.canvasId)
     }
-    // Images only: the column at its place under the navigation bar, the page having kept the
-    // scroll of the text, far below in a long one. The text again: at the page of the image shown
+    // The reader browsing in Mirador (its arrows, its thumbnails), while it is shown: the canvas
+    // it shows becomes the one of the reading. Its own changes (the reading, a thumbnail of the
+    // text, the opening) set facsimileCanvas first, and are let through
+    watch(() => miradorInstance.shownCanvas.value, (shown) => {
+      if (isImageViewer.value || !shown || !isViewerShown()) return
+      if (shown.canvasId !== facsimileCanvas.value.canvasId) chooseFacsimile(shown)
+    })
+    // Mirador shown again: on the page read meanwhile. Images only, the column at its place under
+    // the navigation bar, the page having kept the scroll of the text, far below in a long one.
+    // The text again: at the page of the image shown
     watch(() => layout.getViewMode(), async (mode, previousMode) => {
-      if (!isImageViewer.value || !manifestIsAvailable.value) return
+      if (!manifestIsAvailable.value) return
       await nextTick()
-      if (mode === 'images-mode') {
+      const { manifestId, canvasId } = facsimileCanvas.value
+      if (!isImageViewer.value && isViewerShown() && canvasId && miradorInstance.shownCanvas.value?.canvasId !== canvasId) {
+        miradorInstance.showCanvas(manifestId, canvasId)
+      }
+      if (mode === 'images-mode' && isImageViewer.value) {
         const view = document.getElementById('facsimile-column-view')
         if (!view) return
         // The bar sticks to the top of the window once scrolled to the view: its height, not its

@@ -156,8 +156,9 @@ export default {
         layout.changeViewMode('init')
         if (!isColumn) mirador.setCanvasId(firstCanvasId)
       } else {
-        if (isColumn) facsimileColumn.show(manifestId, canvasId)
-        else mirador.showCanvas(manifestId, canvasId)
+        // The canvas of the reading, held: the text stays (use-reading-facsimile.js)
+        facsimileColumn?.show(manifestId, canvasId)
+        if (!isColumn) mirador.showCanvas(manifestId, canvasId)
         if (layout.getViewMode() === 'text-mode') {
           layout.changeViewMode('images-mode')
         }
