@@ -224,11 +224,11 @@ export default {
   margin-bottom: 16px;
 }
 
-/* In a document, the icon sits in the left margin of the text: out of the flow,
-   so it neither moves with the words of its line nor makes that line taller */
+/* In a document, the icon sits at the left edge of .text-view, as the TOC button above: out of the
+   flow, so it neither moves with the words of its line nor makes that line taller */
 #article .pb-component {
   position: absolute;
-  left: calc(-16px - .5rem);
+  left: 0;
   display: inline-block;
   float: none;
   margin: 0;
@@ -259,10 +259,13 @@ export default {
   margin: 0;
   background-position: center;
   background-size: contain;
-  filter: brightness(.45);
 }
-#article .pb-component:hover .pb-thumbnail-parent {
-  filter: none;
+/* Full size where the margin has room; in a list item or a table row, it keeps to the line */
+@media screen and (min-width: 769px) {
+  #article .pb-component:not(li > *, td *) .pb-thumbnail-parent {
+    width: 24px;
+    height: 30px;
+  }
 }
 #article .pb-component .pb-thumbnail {
   position: absolute;
@@ -296,15 +299,6 @@ export default {
 .pb-component.is-error,
 .pb-component.is-error .pb-thumbnail {
   cursor: default;
-}
-/* The disc and the exclamation mark keep their colours: the icon alone is darkened, as in the margin */
-#article .pb-component.is-pending .pb-thumbnail-parent,
-#article .pb-component.is-error .pb-thumbnail-parent {
-  filter: none;
-}
-#article .pb-component.is-pending .pb-thumbnail-parent::before,
-#article .pb-component.is-error .pb-thumbnail-parent::before {
-  filter: brightness(.45);
 }
 /* Loading disc and exclamation mark, centred on the drawing of icone-media.svg: in its 24 x 30 box,
    the page spans x 0-23 and y 0-29, so its centre is (11.5, 14.5), not the centre of the box.
@@ -348,12 +342,13 @@ export default {
   }
 }
 
-/* In a table, it is vertically centred on its row */
+/* In a table, it is vertically centred on its row, in front of it */
 #article tr:has(.pb-component) {
   position: relative;
 }
 #article td .pb-component {
   top: 50%;
+  left: calc(-16px - .5rem);
   transform: translateY(-50%);
 }
 
