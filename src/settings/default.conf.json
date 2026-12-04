@@ -2,6 +2,7 @@
   "genericConf": {
     "mediaTypeEndpoint": "tei",
     "facsimileViewer": "mirador",
+    "excludeCollectionIds": [],
     "homePageSettings": {
       "favicon": "favicon.ico",
       "appNavBar": {
@@ -16,10 +17,10 @@
         }
       },
       "pageHeader": {
+        "collectionBannerImg": "banner_default.png",
         "collectionAltTitle": "Titre",
         "aboutButtonText": "about",
-        "aboutOpenState": false,
-        "collectionBannerImg": "banner_default.png"
+        "aboutOpenState": false
       },
       "descriptionSection": {
         "collectionDescription": "",
@@ -27,48 +28,24 @@
       },
       "listSection": {
         "displayMode": "toc",
+        "cardCollectionPerPage": 3,
+        "logo": "DotsLogo.vue",
+        "browseButtonText": "Browse the collection",
+        "singleResourceButtonText": "Open the document",
+        "openState": false,
         "columns": [
           {
             "key": "title",
             "label": "Titre"
           }
-        ],
-        "cardCollectionPerPage": 3,
-        "logo": "DotsLogo.vue",
-        "browseButtonText": "Browse the collection",
-        "singleResourceButtonText": "Open the document",
-        "openState": false
+        ]
       }
     },
-    "searchConfig": {
-      "target": "resource",
-      "defaultSort": "dublinCore.title",
-      "columns": [
-        {
-          "key": "dublinCore.title",
-          "label": "Title"
-        }
-      ],
-      "countLabel": {
-        "singular": "result",
-        "plural": "results"
-      },
-      "searchType": {
-        "default": "fulltext",
-        "options": {
-          "notice": {
-            "labels": { "long": "records", "short": "records" },
-            "prefix": false,
-            "minTermLength": 3
-          },
-          "fulltext": {
-            "labels": { "long": "full text", "short": "text" },
-            "prefix": false,
-            "minTermLength": 3
-          }
-        }
-      }
-    },
+    "aboutPageSettings": [
+      { "tabName": "tabName1", "compName": "about1" },
+      { "tabName": "tabName2", "compName": "about2" },
+      { "tabName": "tabName3", "compName": "about3" }
+    ],
     "footerSettings": {
       "footerTitle": "Titre",
       "footerSubtitles": [
@@ -98,22 +75,16 @@
       "displayLeftToc": false,
       "leftTocFragmentIsDocument": false
     },
-    "aboutPageSettings": [
-      { "tabName": "tabName1", "compName": "about1" },
-      { "tabName": "tabName2", "compName": "about2" },
-      { "tabName": "tabName3", "compName": "about3" }
-    ],
-    "excludeCollectionIds": [],
+    "documentPageSettings": {
+      "topBreadcrumbButtonLabel": [
+        "title"
+      ]
+    },
     "namespaces": {
       "dts":    "https://dtsapi.org/v1.0#",
       "dct":    "http://purl.org/dc/terms/",
       "schema": "https://schema.org/",
       "dots":   "https://github.com/dots-suite/dots/"
-    },
-    "documentPageSettings": {
-      "topBreadcrumbButtonLabel": [
-        "title"
-      ]
     },
     "metadataDisplayOrder": [
       "dts:id",
@@ -158,6 +129,35 @@
       { "name": "tei", "ext": "tei+xml" },
       { "name": "html", "ext": "text/html" },
       { "name": "pdf", "ext": "application/pdf" }
-    ]
+    ],
+    "searchConfig": {
+      "target": "resource",
+      "defaultSort": "dublinCore.title",
+      "searchType": {
+        "default": "fulltext",
+        "options": {
+          "notice": {
+            "labels": { "long": "records", "short": "records" },
+            "prefix": false,
+            "minTermLength": 3
+          },
+          "fulltext": {
+            "labels": { "long": "full text", "short": "text" },
+            "prefix": false,
+            "minTermLength": 3
+          }
+        }
+      },
+      "countLabel": {
+        "singular": "result",
+        "plural": "results"
+      },
+      "columns": [
+        {
+          "key": "dublinCore.title",
+          "label": "Title"
+        }
+      ]
+    }
   }
 }
