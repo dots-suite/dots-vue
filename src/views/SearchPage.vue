@@ -460,7 +460,9 @@ export default {
     // by the backend is listed after them too. The backend may list the same
     // key in both blocks (an index field used as a date range): the temporal
     // one wins, it is the one the panel renders with a slider.
+    // No search run (displayResultsByDefault false): no facet of a former search
     const panelFacets = computed(() => {
+      if (isAwaitingTerm.value) return []
       const byKey = new Map()
 
       ;[
