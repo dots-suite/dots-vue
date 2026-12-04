@@ -1666,8 +1666,8 @@ export default {
       // Case 2 : new objet
       activeBreadcrumb.value = index
       activeObject.value = breadcrumbItem
+      // Resource: notice first; collection: summary first when the summary tab is shown
       activePanel.value = 'meta'
-      // if opening topTOC first, previous rule: activePanel.value = topTOCDisplayIndicator.value && topTOC.value.length > 1 ? 'summary' : 'meta'
 
       if (event && event.target) {
         // On clock, active element is positionned on left by scrolling Ariane block
@@ -1692,6 +1692,7 @@ export default {
       if (tocItem.citeType === 'Collection') {
         // Collection pure
         selectedCollection.value = tocItem
+        if (topTOCDisplayIndicator.value && topTOC.value.length > 1) activePanel.value = 'summary'
 
       } else {
         // Resource = merge metadata + toc
