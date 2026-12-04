@@ -110,9 +110,11 @@
       "schema": "https://schema.org/",
       "dots":   "https://github.com/dots-suite/dots/"
     },
-    "topBreadcrumbButtonLabel": [
-      "title"
-    ],
+    "documentPageSettings": {
+      "topBreadcrumbButtonLabel": [
+        "title"
+      ]
+    },
     "metadataDisplayOrder": [
       "dts:id",
       "dts:type",

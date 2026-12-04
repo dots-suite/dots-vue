@@ -1619,7 +1619,7 @@ export default {
 
       const label = buildLabelFromRules(
         ancestor,
-        collConfig.value?.topBreadcrumbButtonLabel
+        collConfig.value?.documentPageSettings?.topBreadcrumbButtonLabel
       )
 
       if (label) {
@@ -1628,7 +1628,7 @@ export default {
 
       const defaultLabel = buildLabelFromRules(
         ancestor,
-        appConfig.value?.genericConf?.topBreadcrumbButtonLabel
+        appConfig.value?.genericConf?.documentPageSettings?.topBreadcrumbButtonLabel
       )
 
 
