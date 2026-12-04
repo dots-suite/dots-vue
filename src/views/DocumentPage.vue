@@ -1452,16 +1452,17 @@ export default {
       isLoading.value = true
     }
 
-    // flatTOC elements below the current refId: from the next element to the
-    // next sibling of the refId, or to the end of the TOC when it has none.
-    // Shared by the first load (getTOC) and the refId change in the route
-    // watcher, which used to stop one element short when there was no sibling.
+    // flatTOC elements below the current refId (its descendants, in document order): from the
+    // next element to the first one of the refId's level or above. Stopping at the next sibling
+    // ran to the end of the TOC for a parent's last child (Delescluze: introduction-partie-4
+    // listed every following section). Shared by the first load (getTOC) and the refId change
+    // in the route watcher.
     const getRefIdBottomTOC = () => {
       const currentIndex = flatTOC.value.findIndex(i => i.identifier === refId.value)
       const current = flatTOC.value[currentIndex]
       const start = currentIndex + 1
-      const nextSibling = flatTOC.value.slice(start).findIndex(i => i.parent === current.parent)
-      const end = nextSibling === -1 ? flatTOC.value.length : start + nextSibling
+      const nextNonDescendant = flatTOC.value.slice(start).findIndex(i => i.level <= current.level)
+      const end = nextNonDescendant === -1 ? flatTOC.value.length : start + nextNonDescendant
       // unlink from flatTOC
       return JSON.parse(JSON.stringify(flatTOC.value.slice(start, end)))
     }
