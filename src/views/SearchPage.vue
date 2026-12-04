@@ -38,8 +38,9 @@
                   :placeholder="`Rechercher dans ${searchCollectionName}`"
                   v-model="inputTerm"
                   @keyup.enter="executeSearches"
+                  @blur="searchTypedTerm"
                   @click="$event.preventDefault()"
-                /><!-- live debounced search : @keyup.enter="executeSearches" -->
+                />
                 <button
                   v-if="inputTerm"
                   type="button"
@@ -155,20 +156,25 @@
         </p>
         <div class="document-list list-mode">
           <ResourcesList
-            :data="tableData"
+            :data="isAwaitingTerm ? [] : tableData"
             :columns-config="columns"
             :page-size="pageSize"
             :current-page="page"
             :is-doc-project-id-included="isDocProjectIdInc"
-            :is-table-loading="search.loading.value"
-            :counts="search.totalCount.value"
+            :is-table-loading="!isAwaitingTerm && search.loading.value"
+            :counts="isAwaitingTerm ? 0 : search.totalCount.value"
             :is-elastic-search="true"
             :total-buckets="search.bucketCount.value"
             :is-with-highlights="searchedWithHits"
             :is-fragment-list="isFragmentSearch"
+            :is-grouped="isGroupedResult"
+            :has-previews="isPreviewList"
+            :hits-preview-limit="isGroupedResult ? groupedHitsPreviewLimit : undefined"
+            :children-count-labels="isGroupedResult ? childrenCountLabels : null"
             :count-labels="fragmentCountLabels"
             :collection-indexed="search.collectionIndexed.value"
             :config-warning="configWarning"
+            :is-awaiting-term="isAwaitingTerm"
             @sort-change="updateSort"
             @page-change="changePage"
           /><!--v-if="tableData.length > 0"-->
@@ -186,10 +192,12 @@ import { useStore } from 'vuex'
 import { useRoute, useRouter } from 'vue-router'
 import useSimpleSearch from '@/composables/use-simple-search'
 
-import { getDefaultSearchType, getInvalidQueryMessage, getSearchTypeOptions } from '@/composables/search-page'
+import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearchTypeAutocomplete, getSearchTypeOptions, isGroupedFragmentSearch } from '@/composables/search-page'
 import ResourcesList from '@/components/ResourcesList.vue'
 import SearchFacets from '@/components/SearchFacets.vue'
 import ActiveSearchFilters from '@/components/ActiveSearchFilters.vue'
+import { resourceLabelOf } from '@/composables/merged-resources'
+import { fold } from '@/composables/search-highlight'
 
 // Facets that do not come from the metadata: resources narrows the perimeter like collections
 const DEFAULT_FACET_LABELS = { resources: 'Ressources' }
@@ -269,6 +277,8 @@ export default {
     // Search of the collection, as resolved by the settings cascade
     const searchConfig = computed(() => collConfig.value?.searchConfig || {})
     const isFragmentSearch = search.isFragmentSearch
+    // searchConfig.displayResultsByDefault false: no results until a term is searched
+    const isAwaitingTerm = ref(false)
 
     const facetsConfig = computed(() => searchConfig.value.facets || [])
     const temporalFacetsConfig = computed(() => searchConfig.value.temporalFacets || [])
@@ -297,7 +307,7 @@ export default {
     // the documents holding hits (buckets), not the hits
     const resultsDocumentCount = computed(() => {
       const buckets = search.bucketCount.value
-      return searchedWithHits.value && buckets > 0 ? buckets : search.totalCount.value
+      return (searchedWithHits.value || isGroupedResult.value) && buckets > 0 ? buckets : search.totalCount.value
     })
 
     // A filter changed: new results, and the page back up to their top if
@@ -433,7 +443,9 @@ export default {
           result.push({
             key: id,
             label: config?.label || DEFAULT_FACET_LABELS[id] || id,
-            values,
+            values: id === 'resources'
+              ? values.map(value => ({ ...value, label: resourceLabelOf(collConfig.value, value.id, value.label) }))
+              : values,
             sort: config?.sort,
             order:
               config?.order ?? DEFAULT_FACET_ORDERS[id] ?? FIRST_TERMS_FACET_ORDER + result.length
@@ -462,92 +474,124 @@ export default {
       return [...byKey.values()].sort((a, b) => a.order - b.order)
     })
 
-    const buildPassageUrl = (resId, hit, tocSettings, collId, resCollId, isDocProjectIdIncluded) => {
-      if (!hit) return null
+    // Route of a passage hit, with the reading settings of its own collection
+    const buildPassageUrl = (resId, hit, tocSettings, collId, resCollId, isDocProjectIdIncluded) => getPassageRoute({
+      resourceId: resId,
+      hit,
+      tocSettings: appConfig.value?.collectionsConf?.find(c => c.collectionId === resCollId)?.tableOfContentsSettings ?? tocSettings,
+      collId,
+      isDocProjectIdIncluded
+    })
 
-      const passageTocSettings = appConfig.value?.collectionsConf?.find(c => c.collectionId === resCollId)?.tableOfContentsSettings ?? tocSettings
-      const { ancestors = [], passageId } = hit
-      let refId = null
+    const tocSettings = collConfig.value?.tableOfContentsSettings
 
-      // Priority: editByCiteType
-      if (passageTocSettings?.editByCiteType?.length) {
-        // Passage is itself a match
-        if (
-          hit.citeType &&
-          passageTocSettings.editByCiteType.includes(hit.citeType.toLowerCase())
-        ) {
-          refId = passageId
-        } else {
-          // else check ancestors
-          const match = ancestors.find(a =>
-            a.citeType &&
-            passageTocSettings.editByCiteType.includes(a.citeType.toLowerCase())
-          )
-          if (match) {
-            refId = match.id
-          }
-        }
-      }
+    // Folded as the title prefix search compares (title_prefix.py): no case, accents, ligatures
+    // nor leading numbering
+    const foldedStart = (text) => fold(text).replace(/^[^\p{L}]+/u, '').replace(/\s+/g, ' ').trim()
 
-      // --- fallback : editByLevel ---
-      if (!refId && passageTocSettings?.editByLevel) {
-        const match = ancestors.find(a => a.level === passageTocSettings.editByLevel)
-        if (match) {
-          refId = match.id
-        } else if (ancestors.length === 0 && passageTocSettings?.editByLevel === 1) {
-          refId = passageId
-        }
-      }
+    // Notice search: the other form of the title (dublinCore alternative) that the term starts,
+    // when the title itself does not ("Forestus" for FORESTA)
+    const matchedFormOf = (fragment) => {
+      const term = foldedStart(searchedTerm ?? search.term.value)
+      if (!term || isFulltextSearch.value || foldedStart(fragment.title).startsWith(term)) return null
+      const alternatives = [fragment.metadata?.dublincore?.alternative ?? []].flat()
+      return alternatives.find(form => foldedStart(form).startsWith(term)) ?? null
+    }
 
-      // --- Last resort fallback (deprecated) ---
-      /*if (!refId && ancestors.length) {
-        console.log('searchPage debug matching fallback ancestors ', ancestors, ancestors[ancestors.length - 1].id)
-        refId = ancestors[ancestors.length - 1].id
-      }*/
+    // A fragment as a row, its own metadata at the top so that column keys
+    // (`dublinCore.date`) resolve as for a resource
+    const fragmentRow = (fragment, withSnippets = false) => {
+      const pathIds = fragment.path_ids || []
+      // Collection labels, read from their "id###label" facet keys
+      const collectionLabels = Object.fromEntries((fragment.collection_facets || []).map(key => key.split('###')))
+      // path_ids: [root, sub-collections…, resource]
+      const parentIndex = pathIds.length - 2
+      const subCollection = parentIndex > 0
+        ? { id: pathIds[parentIndex], label: collectionLabels[pathIds[parentIndex]] || pathIds[parentIndex] }
+        : null
+      const resourceLabel = resourceLabelOf(collConfig.value, fragment.resource_id, fragment.resource_title || fragment.resource_id)
 
-      // construction params WITH collId if necessary
-      const params = isDocProjectIdIncluded
-        ? { collId, id: resId }
-        : { id: resId }
+      const route = buildPassageUrl(
+        fragment.resource_id,
+        {
+          passageId: fragment.passage_id,
+          citeType: fragment.citeType,
+          level: fragment.level,
+          ancestors: fragment.ancestors || []
+        },
+        tocSettings,
+        collectionId.value,
+        subCollection?.id ?? pathIds[0],
+        props.isDocProjectIdIncluded
+      )
 
-      /*console.log('searchPage buildPassageUrl :', {
-        name: 'Document',
-        params,
-        query: refId ? { refId } : {},
-        hash:
-            passageId && refId && passageId !== refId
-                ? `#${passageId}`
-                : passageId && !refId
-                    ? `#${passageId}`
-                    : ''
-      })*/
-      if (passageId === '__DOCUMENT__') {
-        return {
-          name: 'Document',
-          params,
-          query: {},
-          hash: ''
-        }
-      }
+      // A fragment read inside a passage (Ducange: a sub-entry): that passage, which the row also opens
+      const parentTitle = route?.hash && (fragment.ancestors || []).find(a => a.id === route.query.refId)?.title
+      const parentPassage = parentTitle
+        ? { title: parentTitle, url: router.resolve({ ...route, hash: '' }) }
+        : null
 
       return {
-        name: 'Document',
-        params,
-        query: refId ? { refId } : {},
-        hash:
-            passageId && refId && passageId !== refId
-                ? `#${passageId}`
-                : passageId && !refId
-                    ? `#${passageId}`
-                    : ''
+        ...fragment,
+        matchedForm: matchedFormOf(fragment),
+        identifier: `${fragment.resource_id}::${fragment.passage_id}`,
+        projectIdentifier: pathIds[0],
+        dublincore: { title: fragment.title, ...(fragment.metadata?.dublincore || {}) },
+        extensions: fragment.metadata?.extensions || {},
+        tei: fragment.metadata?.tei || {},
+        resource: resourceLabel,
+        subCollection: subCollection?.label || '',
+        highlights: withSnippets ? fragment.highlight?.content || [] : [],
+        // Without snippets, the start of the content (the API's no_match_size)
+        preview: withSnippets ? '' : fragment.highlight?.content?.[0] || '',
+        parentPassage,
+        passageUrl: route ? router.resolve(route) : null
       }
     }
 
-    const tocSettings = collConfig.value?.tableOfContentsSettings
+    // Full-text search: the passages read (buckets), each with its matching children
+    const isGroupedResult = computed(() => isFragmentSearch.value && Array.isArray(search.result.value?.buckets))
+
+    // Children shown under a passage before "Voir les N …": as many as the autocomplete lists
+    const groupedHitsPreviewLimit = computed(() =>
+      getSearchTypeAutocomplete(searchConfig.value.searchType, 'notice')?.size || 5
+    )
+    // Name of the children listed under a passage read (e.g. "sous-vedette" / "sous-vedettes")
+    const childrenCountLabels = computed(() => {
+      const labels = searchConfig.value.childrenCountLabel || {}
+      return {
+        singular: labels.singular || 'passage',
+        plural: labels.plural || labels.singular || 'passages'
+      }
+    })
 
     const tableData = computed(() => {
       const result = search.result.value
       if (!result) return []
+
+      if (isGroupedResult.value) {
+        // Full text: the passage read is listed first among its found fragments, with its own snippets
+        const withSnippets = !!(isFulltextSearch.value && inputTerm.value.trim())
+        const hitOf = fragment => {
+          const row = fragmentRow(fragment, withSnippets)
+          return {
+            passageId: row.passage_id,
+            title: row.title,
+            citeType: row.citeType,
+            level: row.level,
+            ancestors: row.ancestors || [],
+            passageUrl: row.passageUrl,
+            highlights: row.highlights
+          }
+        }
+        return result.buckets.map(bucket => ({
+          ...fragmentRow(bucket),
+          hits: [
+            ...(withSnippets && bucket.matched ? [hitOf(bucket)] : []),
+            ...(bucket.hits || []).map(hitOf)
+          ]
+        }))
+      }
 
       // Grouped case (buckets)
       if (Array.isArray(result.buckets)) {
@@ -585,49 +629,10 @@ export default {
         }))
       }
 
-      // Fragment case: one row per fragment, its own metadata at the top so
-      // that column keys (`dublinCore.date`) resolve as for a resource
+      // Fragment case: one row per fragment
       if (isFragmentSearch.value && Array.isArray(result)) {
         const withSnippets = !!(isFulltextSearch.value && inputTerm.value.trim())
-
-        return result.map(fragment => {
-          const pathIds = fragment.path_ids || []
-          // Collection labels, read from their "id###label" facet keys
-          const collectionLabels = Object.fromEntries((fragment.collection_facets || []).map(key => key.split('###')))
-          // path_ids: [root, sub-collections…, resource]
-          const parentIndex = pathIds.length - 2
-          const subCollection = parentIndex > 0
-            ? { id: pathIds[parentIndex], label: collectionLabels[pathIds[parentIndex]] || pathIds[parentIndex] }
-            : null
-          const resourceLabel = fragment.resource_title || fragment.resource_id
-
-          const route = buildPassageUrl(
-            fragment.resource_id,
-            {
-              passageId: fragment.passage_id,
-              citeType: fragment.citeType,
-              level: fragment.level,
-              ancestors: fragment.ancestors || []
-            },
-            tocSettings,
-            collectionId.value,
-            subCollection?.id ?? pathIds[0],
-            props.isDocProjectIdIncluded
-          )
-
-          return {
-            ...fragment,
-            identifier: `${fragment.resource_id}::${fragment.passage_id}`,
-            projectIdentifier: pathIds[0],
-            dublincore: { title: fragment.title, ...(fragment.metadata?.dublincore || {}) },
-            extensions: fragment.metadata?.extensions || {},
-            tei: fragment.metadata?.tei || {},
-            resource: resourceLabel,
-            subCollection: subCollection?.label || '',
-            highlights: withSnippets ? fragment.highlight?.content || [] : [],
-            passageUrl: route ? router.resolve(route) : null
-          }
-        })
+        return result.map(fragment => fragmentRow(fragment, withSnippets))
       }
 
       // Straight table case
@@ -680,7 +685,7 @@ export default {
           return {
             facetType,
             id,
-            label: label || id,
+            label: facetType === 'resources' ? resourceLabelOf(collConfig.value, id, label || id) : label || id,
             raw: v
           }
         })
@@ -785,7 +790,21 @@ export default {
       search.execute()
     }
 
+    // Term of the results shown, to tell a term still to search
+    let searchedTerm = null
+    let typingPause = null
+    const TYPING_PAUSE_MS = 400
+
+    // A pause in the typing or leaving the field searches the term typed, once:
+    // the store's term, the results and their highlight patterns stay together
+    function searchTypedTerm () {
+      clearTimeout(typingPause)
+      if ((inputTerm.value || '').trim() === searchedTerm) return
+      executeSearches()
+    }
+
     async function executeSearches() {
+      clearTimeout(typingPause)
       // Do not send invalid query via @keyup.enter calling this directly (even if submit button is disabled)
       if (isInvalidQuery.value) return
 
@@ -808,6 +827,13 @@ export default {
         search.setCollectionId(collectionId.value)
       }
       search.setPageNum(1)
+      searchedTerm = t || ''
+
+      isAwaitingTerm.value = !t && searchConfig.value.displayResultsByDefault === false
+      if (isAwaitingTerm.value) {
+        searchedWithHits.value = false
+        return
+      }
 
       await search.execute()
       searchedWithHits.value = isFulltextSearch.value && !!t
@@ -842,6 +868,11 @@ export default {
     // (hits column, documents count): set when a search runs, not as the
     // field or the search type change, nor while the query is invalid
     const searchedWithHits = ref(isFulltextSearch.value && !!search.term.value)
+    // Passages read listed with the fragments read inside them (search-page.js, Ducange: entries and
+    // sub-entries), but grouped in full text: one row per fragment, its preview behind a chevron
+    const isPreviewList = computed(() =>
+      isFragmentSearch.value && !isGroupedResult.value && !searchedWithHits.value &&
+      isGroupedFragmentSearch(searchConfig.value.include?.citeTypes, tocSettings?.editByCiteType))
 
     const searchTypeOptions = computed(() => getSearchTypeOptions(searchTypeConfig.value))
 
@@ -901,10 +932,12 @@ export default {
         !inputTerm.value ||
         inputTerm.value.length === 0
       )
-      /* recherche immédiate au typing (debounced)
-      executeSearches()
-       */
+      // A pause in the typing runs the search
+      clearTimeout(typingPause)
+      typingPause = setTimeout(searchTypedTerm, TYPING_PAUSE_MS)
     })
+
+    onBeforeUnmount(() => clearTimeout(typingPause))
 
     watch(isFulltextSearch, (v) => {
       search.setNoHighlight(
@@ -948,7 +981,12 @@ export default {
     // Fragment search restrictions, in the store before the first search
     watch(
       () => searchConfig.value.target === 'fragment'
-        ? { citeTypes: searchConfig.value.include?.citeTypes || [], levels: searchConfig.value.include?.levels || [] }
+        ? {
+            citeTypes: searchConfig.value.include?.citeTypes || [],
+            levels: searchConfig.value.include?.levels || [],
+            // A full-text search groups the fragments under the passage they are read in
+            editByCiteType: tocSettings?.editByCiteType || []
+          }
         : null,
       scope => search.setFragmentScope(scope),
       { immediate: true }
@@ -1096,11 +1134,16 @@ export default {
       search,
       tableData,
       executeSearches,
+      searchTypedTerm,
+      isGroupedResult,
+      groupedHitsPreviewLimit,
+      childrenCountLabels,
       activeFacetTags,
       removeActiveFacet,
       removeActiveRange,
       clearAllFilters,
       searchedWithHits,
+      isPreviewList,
       isFulltextSearch,
       switchSearchType,
       currentSearchLabel,
@@ -1135,6 +1178,7 @@ export default {
       isFragmentSearch,
       configWarning,
       fragmentCountLabels,
+      isAwaitingTerm,
     }
   }
 }

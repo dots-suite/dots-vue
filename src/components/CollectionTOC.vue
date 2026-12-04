@@ -69,7 +69,7 @@
                   </span>
                   <span>{{ item.dublinCore.date }}</span>
                   <div class="collection-metadata-title">
-                    {{ item.title }}
+                    {{ titleOf(item) }}
                   </div>
                 </div>
               </div>
@@ -106,7 +106,7 @@
             >
               <div class="collection-metadata is-flex-direction-column">
                 <span class="collection-metadata-title">
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </span>
                 <div class="is-flex is-flex-direction-column">
                   <span>
@@ -187,7 +187,7 @@
       <div v-if="expandedById[currCollection.identifier]">
         <ul class="tree">
           <template
-            v-for="item in componentTOC"
+            v-for="item in tocItems"
             :key="item.identifier"
           >
             <li
@@ -209,8 +209,18 @@
                     :radius="3"
                   />
                 </button>
+                <router-link
+                  v-if="item.isMergedWork"
+                  class="merged-work"
+                  :to="item.route"
+                >
+                  <ResourceIcon
+                    class="resource-icon"
+                  />
+                  {{ item.title }}
+                </router-link>
                 <template
-                  v-if="item['@type'] === 'Collection' || item.citeType === 'Collection'"
+                  v-else-if="item['@type'] === 'Collection' || item.citeType === 'Collection'"
                 >
                   <Collection-icon
                     class="collection-icon"
@@ -223,7 +233,7 @@
                     :class="expandedById[item.identifier] ? 'is-current' : ''"
                     @click="goToPage(item, $event)"
                   >
-                    {{ item.title }}
+                    {{ titleOf(item) }}
                   </a>
                   <a
                     v-else-if="isDocProjectIdInc && item.parent === rootCollectionId && rootCollectionId !== dtsRootCollectionId"
@@ -231,7 +241,7 @@
                     :class="route.params.id === item.identifier ? 'is-current' : ''"
                     @click="goToPage(item, $event)"
                   >
-                    {{ item.title }}
+                    {{ titleOf(item) }}
                   </a>
                   <a
                     v-else-if="isDocProjectIdInc && item.parent === rootCollectionId && rootCollectionId === dtsRootCollectionId"
@@ -239,7 +249,7 @@
                     :class="route.params.id === item.identifier ? 'is-current' : ''"
                     @click="goToPage(item, $event)"
                   >
-                    {{ item.title }}
+                    {{ titleOf(item) }}
                   </a>
                   <a
                     v-else-if="isDocProjectIdInc && item.parent !== rootCollectionId"
@@ -247,7 +257,7 @@
                     :class="expandedById[item.identifier] ? 'is-current' : ''"
                     @click="goToPage(item, $event)"
                   >
-                    {{ item.title }}
+                    {{ titleOf(item) }}
                   </a>
                 </template>
                 <a
@@ -259,7 +269,7 @@
                   <ResourceIcon
                     class="resource-icon"
                   />
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </a>
                 <a
                   v-else-if="isDocProjectIdInc && selectedParent !== rootCollectionId && item.projectIdentifier && !Array.isArray(item.parent)"
@@ -270,7 +280,7 @@
                   <ResourceIcon
                     class="resource-icon"
                   />
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </a>
                 <a
                   v-else-if="isDocProjectIdInc && selectedParent !== rootCollectionId"
@@ -281,7 +291,7 @@
                   <ResourceIcon
                     class="resource-icon"
                   />
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </a>
                 <a
                   :href="getHref(item)"
@@ -292,7 +302,7 @@
                   <ResourceIcon
                     class="resource-icon"
                   />
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </a>
                 <a
                   v-else
@@ -303,7 +313,7 @@
                   <ResourceIcon
                     class="resource-icon"
                   />
-                  {{ item.title }}
+                  {{ titleOf(item) }}
                 </a>
               </div>
               <div
@@ -338,6 +348,8 @@ import { useRoute } from 'vue-router'
 import { getAncestors, getMetadataFromApi } from '@/api/document.js'
 import { usePagination } from '@/composables/usePagination.js'
 import { getSimpleObject } from '@/composables/utils.js'
+import { mergedConfigOf, mergedResourceLabelIn } from '@/composables/merged-resources'
+import { getSearchRoute } from '@/composables/search-page'
 import { router } from '@/router'
 import store from '@/store'
 
@@ -437,6 +449,10 @@ export default {
       props.applicationConfig
     )
 
+    // A merged resource by its short label ("Lettre F"), else its title
+    const titleOf = (item) =>
+      mergedResourceLabelIn(appConfig.value?.collectionsConf, item.identifier || item['@id']) ?? item.title
+
     const collConfig = computed(() =>
       props.collectionConfig
     )
@@ -464,6 +480,32 @@ export default {
     const componentTOC = ref([...props.toc])
 
     const lvl = ref(props.level)
+
+    // The merged resources of a collection (mergedResources) as one entry, the collection itself,
+    // opening its search page, else its first merged resource
+    const mergedWorkOf = (config) => {
+      const collId = config.collectionId
+      const firstId = config.mergedResources.resources[0]
+      return {
+        identifier: collId,
+        isMergedWork: true,
+        totalChildren: 0,
+        title: currCollection.value?.identifier === collId ? currCollection.value.title : collId,
+        route: getSearchRoute([collId]) ?? (isDocProjectIdInc.value
+          ? { name: 'Document', params: { collId, id: firstId } }
+          : { name: 'Document', params: { id: firstId } })
+      }
+    }
+    const tocItems = computed(() => {
+      const merged = new Set()
+      return componentTOC.value.flatMap(item => {
+        const config = mergedConfigOf(appConfig.value?.collectionsConf, item.identifier || item['@id'])
+        if (!config) return [item]
+        if (merged.has(config.collectionId)) return []
+        merged.add(config.collectionId)
+        return [mergedWorkOf(config)]
+      })
+    })
 
     // Only the first level swaps a lone resource for the open button; deeper levels list it
     const singleResource = computed(() =>
@@ -1026,6 +1068,8 @@ export default {
     )
 
     return {
+      titleOf,
+      tocItems,
       route,
       isDocProjectIdInc,
       lvl,

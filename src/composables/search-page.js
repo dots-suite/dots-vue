@@ -60,6 +60,18 @@ export function addSearchTypePrefix (term, searchTypeConfig, searchType) {
   return `${raw}*`
 }
 
+// Notice search of fragments with a prefix setting: the API reads the term as
+// the start of the fragments' title, taken literally (its prefix parameter),
+// rather than as a query completed with "*"
+export const isTitlePrefixSearch = (searchTypeConfig, searchType, isFragmentScope) =>
+  !!isFragmentScope && searchType === 'notice' && !!getSearchTypeOption(searchTypeConfig, searchType).prefix
+
+// A fragment search including both passages read (editByCiteType) and types read inside them
+// (Ducange: entry and sous-vedette) lists the passages read, each with its found children
+export const isGroupedFragmentSearch = (citeTypes, editByCiteType) =>
+  !!citeTypes?.some(citeType => editByCiteType?.includes(citeType)) &&
+  !!citeTypes?.some(citeType => !editByCiteType?.includes(citeType))
+
 // Why a query cannot be searched, or '' when it can. Shared by the search
 // page bar and the navbar's search banner.
 // - "field:" syntax is not supported in full text
@@ -91,4 +103,75 @@ export function getInvalidQueryMessage (term, searchType, searchTypeConfig) {
     return minTermLength > 1 ? `Saisissez au moins ${minTermLength} caractères` : 'Saisissez au moins 1 caractère'
   }
   return ''
+}
+
+/**
+ * Route of a search hit at passage level, with the reading settings
+ * (tableOfContentsSettings) of the passage's own collection: the document,
+ * opened on the edited unit holding the passage (refId), the passage itself
+ * as hash when it is not that unit.
+ * Shared by the search page results and the autocomplete of the search bars.
+ */
+export function getPassageRoute ({ resourceId, hit, tocSettings, collId, isDocProjectIdIncluded }) {
+  if (!hit) return null
+
+  const { ancestors = [], passageId } = hit
+  let refId = null
+
+  // Priority: editByCiteType
+  if (tocSettings?.editByCiteType?.length) {
+    // Passage is itself a match
+    if (hit.citeType && tocSettings.editByCiteType.includes(hit.citeType.toLowerCase())) {
+      refId = passageId
+    } else {
+      // else check ancestors
+      const match = ancestors.find(a =>
+        a.citeType && tocSettings.editByCiteType.includes(a.citeType.toLowerCase())
+      )
+      if (match) refId = match.id
+    }
+  }
+
+  // Fallback: editByLevel
+  if (!refId && tocSettings?.editByLevel) {
+    const match = ancestors.find(a => a.level === tocSettings.editByLevel)
+    if (match) {
+      refId = match.id
+    } else if (ancestors.length === 0 && tocSettings.editByLevel === 1) {
+      refId = passageId
+    }
+  }
+
+  // Params WITH collId if necessary
+  const params = isDocProjectIdIncluded ? { collId, id: resourceId } : { id: resourceId }
+
+  if (passageId === '__DOCUMENT__') {
+    return { name: 'Document', params, query: {}, hash: '' }
+  }
+
+  return {
+    name: 'Document',
+    params,
+    query: refId ? { refId } : {},
+    hash: passageId && passageId !== refId ? `#${passageId}` : ''
+  }
+}
+
+// searchConfig.searchType.options.<type>.autocomplete: a list of the first
+// matches under the search bar while typing, or null when the search type
+// has none. Defaults: from 3 characters, 10 matches shown, no children.
+// children: a match with child passages unfolds them; true shows the first
+// 20, a number sets how many. The included citeTypes read inside a page (not
+// in editByCiteType) are then listed under their page.
+const DEFAULT_AUTOCOMPLETE = { minTermLength: 3, size: 10, children: 0 }
+const DEFAULT_AUTOCOMPLETE_CHILDREN = 20
+export function getSearchTypeAutocomplete (searchTypeConfig, searchType) {
+  const autocomplete = searchTypeConfig?.options?.[searchType]?.autocomplete
+  if (!autocomplete) return null
+  const settings = { ...DEFAULT_AUTOCOMPLETE, ...(typeof autocomplete === 'object' ? autocomplete : {}) }
+  const { children } = settings
+  settings.children = children === true
+    ? DEFAULT_AUTOCOMPLETE_CHILDREN
+    : (Number.isInteger(children) && children > 0 ? children : 0)
+  return settings
 }

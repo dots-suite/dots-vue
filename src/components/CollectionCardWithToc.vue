@@ -59,7 +59,7 @@
                     :size="30"
                     :radius="0"
                   />
-                  <span>{{ item.title }}</span>
+                  <span>{{ titleOf(item) }}</span>
                 </div>
               </div>
             </div>
@@ -121,7 +121,7 @@
                       :size="30"
                       :radius="0"
                     />
-                    <span>{{ item.title }}</span>
+                    <span>{{ titleOf(item) }}</span>
                   </span>
                   <!-- Marks the card as a live link to the document: own column on the right, facing the first line -->
                   <ResourceLinkIcon
@@ -163,6 +163,7 @@
 import { ref, watch, nextTick, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAncestors, getMetadataFromApi } from '@/api/document.js'
+import { mergedResourceLabelIn } from '@/composables/merged-resources'
 import store from '@/store'
 import { router } from '@/router'
 
@@ -265,6 +266,10 @@ export default {
     const appConfig = computed(() =>
       props.applicationConfig
     )
+
+    // A merged resource by its short label ("Lettre F"), else its title
+    const titleOf = (item) =>
+      mergedResourceLabelIn(appConfig.value?.collectionsConf, item.identifier || item['@id']) ?? item.title
 
     const collConfig = computed(() =>
       props.collectionConfig
@@ -522,6 +527,7 @@ export default {
     )
 
     return {
+      titleOf,
       isDocProjectIdInc,
       displayOpt,
       displayMode,

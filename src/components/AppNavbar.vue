@@ -103,7 +103,9 @@
       v-if="searchRoute && !isSearchPage && isSearchOpened"
       :search-route="searchRoute"
       :collection-name="searchCollectionName"
-      :search-type-config="searchTypeConfig"
+      :search-config="searchConfig"
+      :collections-conf="applicationConfig?.collectionsConf || []"
+      :is-doc-project-id-included="isDocProjectIdIncluded"
       @close="isSearchOpened = false"
     />
     <div class="mobile-button">
@@ -198,13 +200,13 @@ export default {
       props.projectCollectionConfig?.collectionId
     ]))
 
-    // searchConfig.searchType of the collection whose search page the banner opens
-    const searchTypeConfig = computed(() => {
+    // searchConfig of the collection whose search page the banner opens
+    const searchConfig = computed(() => {
       const collId = searchRoute.value?.params.collId
       const conf = collId && collId === props.projectCollectionConfig?.collectionId && collId !== props.collectionConfig?.collectionId
         ? props.projectCollectionConfig
         : props.collectionConfig
-      return conf?.searchConfig?.searchType || {}
+      return conf?.searchConfig || {}
     })
 
     // Search banner opened from the magnifier, over the navbar
@@ -424,7 +426,7 @@ export default {
       apiImgUrl,
       apiImgHref,
       searchRoute,
-      searchTypeConfig,
+      searchConfig,
       isSearchPage,
       isSearchOpened,
       toggleSearch,

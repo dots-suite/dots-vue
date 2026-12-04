@@ -223,7 +223,7 @@
                 @scroll="onDocBreadcrumbScroll($event)"
               >
                 <li
-                  v-for="(ancestor, index) in arianeDocument.filter(item => item.editorialLevelIndicator !== 'hash')"
+                  v-for="(ancestor, index) in documentCrumbs"
                   :key="index"
                   :class="refId
                     ? ancestor.identifier === refId ? 'is-current' : ''
@@ -269,7 +269,7 @@
             <router-link
               class="dots-button to-previous-fragment"
               :class="previousRefId === '' ? 'disabled' : ''"
-              :to="{ name: 'Document', params: { collId: collConfig.collectionId, id: resourceId }, query: { refId: previousRefId } }"
+              :to="{ name: 'Document', params: { collId: collConfig.collectionId, id: previousResourceId || resourceId }, query: { refId: previousRefId } }"
               :aria-disabled="!previousRefId"
               :aria-label="'Vers ' + previousRefTitle"
               :tabindex="previousRefId ? 0 : -1"
@@ -283,7 +283,7 @@
             <router-link
               class="dots-button to-next-fragment"
               :class="{ disabled: !nextRefId }"
-              :to="{ name: 'Document', params: { collId: collConfig.collectionId, id: resourceId }, query: { refId: nextRefId } }"
+              :to="{ name: 'Document', params: { collId: collConfig.collectionId, id: nextResourceId || resourceId }, query: { refId: nextRefId } }"
               :aria-disabled="!nextRefId"
               :aria-label="'Vers ' + nextRefTitle"
               :tabindex="nextRefId ? 0 : -1"
@@ -423,7 +423,7 @@
             <nav>
               <span style="display: none" v-if="arianeDocument.length && arianeDocument[0].descendant">{{ arianeDocument[0].descendant }}{{ countEditorialTypes.length > 0 ? ' item de type ' + countEditorialTypes[0] : '' }}</span>
               <TOC
-                :key="arianeDocument"
+                :key="leftTOCRenderId"
                 :is-doc-project-id-included="isDocProjectIdInc"
                 :toc="leftTOC"
                 :maxcitedepth="TOC_DEPTH"
@@ -538,6 +538,13 @@ import { useStore } from 'vuex'
 import useMirador from '@/composables/use-mirador'
 import useReadingFacsimile from '@/composables/use-reading-facsimile'
 import { getMetadataFromApi, getParentFromApi, getTOCFromApi, getAncestors } from '@/api/document'
+import {
+  adjacentMergedResource,
+  editedPassagesOf,
+  isMergedResource,
+  MERGED_CONTEXT_SIZE,
+  readingEntriesOf
+} from '@/composables/merged-resources'
 import { fetchManifest, findFacsimile, getCanvases, getManifestId, getManifestUrls } from '@/composables/iiif-manifest'
 
 import {
@@ -550,6 +557,7 @@ import {
   inject, nextTick, onBeforeUnmount, shallowRef } from 'vue'
 
 import { useRoute } from 'vue-router'
+import { getSearchRoute } from '@/composables/search-page'
 import { router } from '@/router'
 import fetchMetadata from '@/composables/get-metadata.js'
 import { getSimpleObject } from '@/composables/utils.js'
@@ -735,20 +743,33 @@ export default {
     // The entries given to the TOCs, the same array as long as flatTOC does not change:
     // an array built in the template is a new prop at each render, which renders the TOC again
     const tocEntries = computed(() => flatTOC.value.filter(n => n.level > 0))
-    const leftTOC = computed(() =>
-      leftTOCFragmentIsDocument.value && refId.value
-        ? flatTOC.value.filter(n => n.ancestor_editorialLevel === refId.value)
+    // Merged resources: the passages of the resources beside, around the current one near an end
+    const leftTOCContext = shallowRef({ resourceId: '', before: [], after: [] })
+    const leftTOC = computed(() => {
+      if (leftTOCFragmentIsDocument.value && refId.value) {
+        return flatTOC.value.filter(n => n.ancestor_editorialLevel === refId.value)
+      }
+      const { resourceId: contextResourceId, before, after } = leftTOCContext.value
+      return contextResourceId === resourceId.value && (before.length || after.length)
+        ? [...before, ...tocEntries.value, ...after]
         : tocEntries.value
-    )
+    })
+    // The left TOC is built again when the reading or its context changes
+    const leftTOCRenderId = ref(0)
     const topTOC = ref([])
     const bottomTOC = ref([])
 
     const arianeCollection = ref([])
     const arianeDocument = ref([])
+    // Title of the collection a merged resource is read as, '' for another resource
+    const mergedWorkTitle = ref('')
     const previousRefId = ref('')
     const previousRefTitle = ref('')
     const nextRefId = ref('')
     const nextRefTitle = ref('')
+    // The resource of the previous / next passage when it is another one (merged resources), else ''
+    const previousResourceId = ref('')
+    const nextResourceId = ref('')
 
     const selectedCollectionId = ref('')
     const selectedCollection = ref({})
@@ -1053,7 +1074,11 @@ export default {
         }
         currentItem.value.editorialLevelIndicator = editorialTypes.includes(currentItem.value.citeType) ? 'toEdit' : 'renderToc'
         store.commit('setCurrentItem', currentItem.value)
-        document.title = currentItem.value.title
+        // A merged resource is read as its collection: the collection's title
+        mergedWorkTitle.value = isMergedResource(collConfig.value, resourceId.value)
+          ? (await getMetadataFromApi(collConfig.value.collectionId, null, null))?.title || ''
+          : ''
+        document.title = mergedWorkTitle.value || currentItem.value.title
 
         docProjectId.value = isDocProjectIdInc.value ? route.params.collId + '/' : ''
 
@@ -1497,8 +1522,9 @@ export default {
 
 
       // Build the collections breadcrumb
+      // A merged resource is not a step: the collection holds the reading, and its notice
       arianeCollection.value = ancestors.reverse().map((elem) => {
-        return elem.filter((e) => e.citeType === 'Collection' || e.citeType === 'Resource')
+        return elem.filter((e) => (e.citeType === 'Collection' || e.citeType === 'Resource') && !isMergedResource(collConfig.value, e.identifier))
       }).filter((e) => e.length > 0)
       /*if (arianeCollection.value.length <= 2) {
         activeBreadcrumb.value = 0
@@ -1703,8 +1729,82 @@ export default {
       }
     }
 
+    // Navigation members of another resource, by resource id: asked once
+    const membersByResource = new Map()
+    const membersOfResource = (id) => {
+      if (!membersByResource.has(id)) {
+        const members = getTOCFromApi(id, 'Resource')
+          .then(response => response.member ?? [])
+          .catch(error => {
+            membersByResource.delete(id)
+            console.warn('merged resources: navigation not loaded', id, error)
+            return []
+          })
+        membersByResource.set(id, members)
+      }
+      return membersByResource.get(id)
+    }
+    const editedPassagesOfResource = async (id) =>
+      editedPassagesOf(await membersOfResource(id), collConfig.value?.tableOfContentsSettings)
+
+    const passageTitle = (passage) => passage.title || [passage.dublinCore?.title].flat()[0] || `${passage.citeType} ${passage.identifier}`
+
+    // Merged resources: before the first passage read, the last one of the resource before;
+    // after the last one, the first one of the resource after
+    let adjacentLoad = 0
+    const linkAdjacentResources = async () => {
+      const load = ++adjacentLoad
+      const sides = [
+        { step: -1, isOpen: !previousRefId.value, pick: passages => passages[passages.length - 1], resource: previousResourceId, ref: previousRefId, title: previousRefTitle },
+        { step: 1, isOpen: !nextRefId.value, pick: passages => passages[0], resource: nextResourceId, ref: nextRefId, title: nextRefTitle }
+      ]
+      for (const side of sides) {
+        const adjacentId = side.isOpen && adjacentMergedResource(collConfig.value, resourceId.value, side.step)
+        if (!adjacentId) continue
+        const passage = side.pick(await editedPassagesOfResource(adjacentId))
+        if (load !== adjacentLoad) return
+        if (!passage) continue
+        side.resource.value = adjacentId
+        side.ref.value = passage.identifier
+        side.title.value = passageTitle(passage)
+      }
+    }
+
+    // Near an end of a merged resource, the passages of the resource beside: as many as the
+    // left TOC shows on either side of the current one
+    let contextLoad = 0
+    const loadLeftTOCContext = async () => {
+      const load = ++contextLoad
+      const id = resourceId.value
+      const passages = flatTOC.value.filter(n => n.level > 0 && n.editorialLevelIndicator === 'toEdit')
+      const index = refId.value ? passages.findIndex(n => n.identifier === refId.value) : 0
+      const beforeId = index !== -1 && index < MERGED_CONTEXT_SIZE ? adjacentMergedResource(collConfig.value, id, -1) : null
+      const afterId = index !== -1 && passages.length - 1 - index < MERGED_CONTEXT_SIZE ? adjacentMergedResource(collConfig.value, id, 1) : null
+      // The passages read of a resource beside, with their descendants, those kept by `pick`
+      const entriesOf = async (adjacentId, pick) => {
+        if (!adjacentId) return []
+        const members = await membersOfResource(adjacentId)
+        const passages = pick(editedPassagesOf(members, collConfig.value?.tableOfContentsSettings))
+        return readingEntriesOf(members, passages, adjacentId)
+      }
+      const [before, after] = await Promise.all([
+        entriesOf(beforeId, passages => passages.slice(-MERGED_CONTEXT_SIZE)),
+        entriesOf(afterId, passages => passages.slice(0, MERGED_CONTEXT_SIZE))
+      ])
+      if (load !== contextLoad || id !== resourceId.value) return
+      const context = { resourceId: id, before, after }
+      // The same resource beside, the same passages: the TOC is left as it is
+      const previous = leftTOCContext.value
+      if (previous.resourceId === id && previous.before.length === context.before.length && previous.after.length === context.after.length) return
+      leftTOCContext.value = context
+      leftTOCRenderId.value++
+      scrollCurrentTocItemIntoView()
+    }
+
     const getNewRefId = function () {
       layout.changeViewMode('init')
+      previousResourceId.value = ''
+      nextResourceId.value = ''
       if (refId.value) {
         // filter TOC to get only editorial level items
 
@@ -1744,8 +1844,23 @@ export default {
         nextRefId.value = ''
         nextRefTitle.value = ''
       }
+      if (isMergedResource(collConfig.value, resourceId.value)) {
+        linkAdjacentResources()
+        loadLeftTOCContext()
+      }
       scrollCurrentTocItemIntoView()
     }
+
+    // Crumbs of the document but anchors; a merged resource is not a step of the reading
+    // A merged resource gives way to its collection, linked to its search page
+    const documentCrumbs = computed(() => arianeDocument.value.flatMap(item => {
+      if (item.editorialLevelIndicator === 'hash') return []
+      if (item.level !== 0 || !isMergedResource(collConfig.value, item.identifier)) return [item]
+      const collId = collConfig.value.collectionId
+      return mergedWorkTitle.value
+        ? [{ identifier: collId, title: mergedWorkTitle.value, router: getSearchRoute([collId]) ?? item.router }]
+        : []
+    }))
 
     const toggleNotes = () => {
       isNotesOpened.value = !isNotesOpened.value
@@ -2090,6 +2205,7 @@ export default {
       updateMeasurementsAriane()
     })
     watch(arianeDocument, () => {
+      leftTOCRenderId.value++
       nextTick().then(initArianeDoc)
     })
 
@@ -2178,6 +2294,10 @@ export default {
 
     return {
       dtsUrl,
+      previousResourceId,
+      nextResourceId,
+      documentCrumbs,
+      leftTOCRenderId,
       topTOCDisplayIndicator,
       leftTOCFragmentIsDocument,
       tocCssClass: layout.tocCssClass,

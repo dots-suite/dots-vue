@@ -133,6 +133,7 @@
     "searchConfig": {
       "target": "resource",
       "defaultSort": "dublinCore.title",
+      "displayResultsByDefault": true,
       "searchType": {
         "default": "fulltext",
         "options": {
@@ -151,6 +152,10 @@
       "countLabel": {
         "singular": "result",
         "plural": "results"
+      },
+      "childrenCountLabel": {
+        "singular": "passage",
+        "plural": "passages"
       },
       "columns": [
         {

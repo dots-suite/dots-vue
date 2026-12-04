@@ -246,6 +246,15 @@ async function getTOCFromApi (id, type = 'Resource', options = {}) {
   }
 }
 
+// Direct children of a passage, in document order
+async function getPassageChildrenFromApi (resourceId, passageId, options = {}) {
+  const url = `${_baseApiURL}/navigation?resource=${encodeURIComponent(resourceId)}&ref=${encodeURIComponent(passageId)}&down=1`
+  const response = await fetch(url, requestOptions(url, options))
+  if (!response.ok) throw new Error(`HTTP ${response.status} on ${url}`)
+  const data = await response.json()
+  return (data.member || []).filter(member => member.parent === passageId)
+}
+
 async function getParentFromApi (id, options = {}) {
   const dtsRootCollectionId = store.state.dtsRootCollectionId
 
@@ -347,6 +356,7 @@ export {
   getDocumentFromApi,
   getMetadataFromApi,
   getTOCFromApi,
+  getPassageChildrenFromApi,
   getParentFromApi,
   getProjectFromApi,
   getAncestors,

@@ -2,7 +2,7 @@ import { computed, watch } from 'vue'
 import { debounce } from 'lodash'
 import { useStore } from 'vuex'
 import useApi from '@/composables/use-api'
-import { addSearchTypePrefix } from '@/composables/search-page'
+import { addSearchTypePrefix, isGroupedFragmentSearch, isTitlePrefixSearch } from '@/composables/search-page'
 
 const _baseApiURL = import.meta.env.VITE_APP_ELASTICSEARCH_URL
 
@@ -189,12 +189,24 @@ export default function useSimpleSearch() {
     const sortArg = sorts ? `&sort=${sorts}` : ''
     // Without a term the page always asks for no highlight (SearchPage)
     const highlightArg = baseline || s.noHighlight ? '&no-highlight' : ''
+    // Title prefix search (search-page.js): the term as typed
+    const searchType = s.isFulltextSearch === false ? 'notice' : 'fulltext'
+    const isTitlePrefix = !baseline && !!s.term?.trim() && isTitlePrefixSearch(s.searchTypeConfig, searchType, !!fragment)
+    // A full-text search lists the passages read with their found children (search-page.js); a notice
+    // search, or none, the fragments themselves
+    const isGrouped = !baseline && !!fragment && searchType === 'fulltext' && !!s.term?.trim() &&
+      isGroupedFragmentSearch(fragment.citeTypes, fragment.editByCiteType)
+    const prefixArg = (isTitlePrefix ? '&prefix' : '') +
+      (isGrouped ? `&editByCiteType=${fragment.editByCiteType.map(encodeURIComponent).join(',')}` : '')
+
     // Same choice as isResourceSearch, for an empty term
     const termValue = baseline
       ? (s.collectionId ? '' : '***')
-      : (!isResourceSearch.value
-          ? (addSearchTypePrefix(s.term, s.searchTypeConfig, s.isFulltextSearch === false ? 'notice' : 'fulltext') || '***')
-          : '')
+      : (isTitlePrefix
+          ? s.term.trim()
+          : !isResourceSearch.value
+            ? (addSearchTypePrefix(s.term, s.searchTypeConfig, searchType) || '***')
+            : '')
 
     let groupbyArg = ''
     if (!baseline && groupbyField.value) {
@@ -281,7 +293,7 @@ export default function useSimpleSearch() {
       ? 'page[number]=1&page[size]=1'
       : `page[number]=${s.pageNum}&page[size]=${s.pageSize}`
 
-    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&${filterArgs}&${pageArgs}${sortArg}${highlightArg}${groupbyArg}${collectionArg}${facetArgs}${rangesArg}${temporalArg}${excludeFacetsArg}${afterArg}${scopeArg}`
+    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&${filterArgs}&${pageArgs}${sortArg}${highlightArg}${groupbyArg}${collectionArg}${facetArgs}${rangesArg}${temporalArg}${excludeFacetsArg}${afterArg}${scopeArg}${prefixArg}`
   }
 
   function updateQuery() {
@@ -357,6 +369,8 @@ export default function useSimpleSearch() {
   // ----------------------
   // EXECUTE QUERY ---
   // ----------------------
+  let lastRun = 0
+
   const execute = debounce(async () => {
     const pid = store.state.search.activeProjectId
     if (!pid) return
@@ -365,10 +379,15 @@ export default function useSimpleSearch() {
 
     store.commit('search/setSearchLoading', true)
 
+    // A search run meanwhile wins: an older answer arriving late is dropped
+    const run = ++lastRun
+
     try {
       if (!api.query.value) return
 
       await api.runQuery()
+
+      if (run !== lastRun) return
 
       if (api.error.value) throw api.error.value
 
@@ -419,7 +438,7 @@ export default function useSimpleSearch() {
       console.error('search execute error', e)
       store.commit('search/setSearchError', 'Impossible de charger ces résultats : les résultats affichés sont ceux de la recherche précédente.')
     } finally {
-      store.commit('search/setSearchLoading', false)
+      if (run === lastRun) store.commit('search/setSearchLoading', false)
     }
   }, 150)
 

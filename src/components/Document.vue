@@ -60,6 +60,7 @@
 
 <script>
 import {computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch} from 'vue'
+import { highlightRanges, patternMatcher } from '@/composables/search-highlight'
 import { loadDocumentBaseCss, removeDocumentBaseCss } from '@/composables/useDocumentBaseCss'
 import { findFacsimile } from '@/composables/iiif-manifest'
 import { getCoverDataFromApi, getDocumentFromApi } from '@/api/document'
@@ -380,7 +381,10 @@ export default {
 
         if (mediaType.value === 'html' || (currentLevel.value === 0 && currentLevelIndicator.value === 'renderToc')) {
           resolve({
-            template: docCenterInnerHtml
+            template: docCenterInnerHtml,
+            // Obsolete HTML elements a renderer may still write (Du Cange: <tt>), unknown to the
+            // template compiler, which would otherwise look for a component of that name
+            compilerOptions: { isCustomElement: tag => ['tt', 'big', 'center', 'font', 'strike', 'acronym'].includes(tag) }
           })
         } else if (currentLevel.value === 0 && mediaType.value === 'tei' && currentLevelIndicator.value === 'toEdit' && documentType.value === 'Resource') {
           const TEI_NS = 'http://www.tei-c.org/ns/1.0'
@@ -616,76 +620,46 @@ export default {
       return store.state.search.byProject?.[pid]?.highlightPatterns || []
     })
 
-    function escapeRegex(text) {
-      return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    }
-
-    function buildRegex(pattern) {
-      switch (pattern.type) {
-        case 'word':
-          return new RegExp(`\\b${escapeRegex(pattern.value)}\\b`, 'giu')
-
-        case 'phrase':
-          return new RegExp(escapeRegex(pattern.value), 'giu')
-
-        case 'prefix':
-          return new RegExp(`\\b${escapeRegex(pattern.value)}\\p{L}*`, 'giu')
-
-        default:
-          return null
-      }
-    }
-
+    // Search patterns marked in the text, compared once folded (search-highlight.js): the text
+    // nodes are split around the marks, their content never read as HTML
     function highlightSearchPatterns(patterns) {
-
-      if (!patterns?.length) return
-
-      const regexes = patterns
-        .map(buildRegex)
-        .filter(Boolean)
+      const matchers = (patterns || []).map(patternMatcher).filter(Boolean)
+      if (!matchers.length) return
 
       const article =
         document.getElementById('article') ||
         document.querySelector('tei')
 
-
       if (!article) return
 
-      const walker = document.createTreeWalker(
-        article,
-        NodeFilter.SHOW_TEXT,
-        {
-          acceptNode(node) {
-            if (
-              !node.parentElement ||
-              ['SCRIPT', 'STYLE', 'MARK'].includes(node.parentElement.tagName)
-            ) {
-              return NodeFilter.FILTER_REJECT
-            }
-
-            return regexes.some(regex => regex.test(node.textContent))
-              ? NodeFilter.FILTER_ACCEPT
-              : NodeFilter.FILTER_REJECT
-          }
+      const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return !node.parentElement || ['SCRIPT', 'STYLE', 'MARK'].includes(node.parentElement.tagName)
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_ACCEPT
         }
-      )
+      })
 
-      const nodes = []
+      const found = []
       while (walker.nextNode()) {
-        nodes.push(walker.currentNode)
+        const ranges = highlightRanges(walker.currentNode.textContent, matchers)
+        if (ranges.length) found.push({ node: walker.currentNode, ranges })
       }
 
-
-      nodes.forEach(node => {
-        let html = node.textContent
-
-        regexes.forEach(regex => {
-          html = html.replace(regex, '<mark class="search-highlight">$&</mark>')
+      found.forEach(({ node, ranges }) => {
+        const text = node.textContent
+        const pieces = document.createDocumentFragment()
+        let offset = 0
+        ranges.forEach(({ start, end }) => {
+          if (start > offset) pieces.appendChild(document.createTextNode(text.slice(offset, start)))
+          const mark = document.createElement('mark')
+          mark.className = 'search-highlight'
+          mark.textContent = text.slice(start, end)
+          pieces.appendChild(mark)
+          offset = end
         })
-
-        const span = document.createElement('span')
-        span.innerHTML = html
-        node.parentNode.replaceChild(span, node)
+        if (offset < text.length) pieces.appendChild(document.createTextNode(text.slice(offset)))
+        node.parentNode.replaceChild(pieces, node)
       })
     }
 

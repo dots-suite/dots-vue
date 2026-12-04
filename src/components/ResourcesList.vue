@@ -45,7 +45,7 @@
             </div>
             <!-- Chevron column -->
             <div
-              v-if="isHighlights"
+              v-if="hasRowDetails"
               class="cell header-cell chevron-header-cell"
             >
               <!-- Open/close all the rows of the page: the rows' caret
@@ -173,7 +173,7 @@
       <template v-else>
 
         <!-- 🔍 MODE SEARCH HIGHLIGHTS RESULTS -->
-        <template v-if="isHighlights && bucketsCount > 0">
+        <template v-if="isHighlights && bucketsCount > 0 && !isGrouped">
 
           <template v-for="item in paginated" :key="item.identifier">
 
@@ -292,7 +292,7 @@
             :key="item.identifier"
           >
             <!-- Full-text: highlights behind a chevron, as for resources -->
-            <template v-if="isHighlights">
+            <template v-if="isHighlights && !isGrouped">
               <li>
                 <div
                   class="li container row"
@@ -363,23 +363,142 @@
                 </div>
               </li>
             </template>
-            <!-- Notice: the row opens the passage -->
-            <li v-else>
-              <div
-                class="li container row"
-                @click="goToPassage(item, $event)"
-              >
+            <!-- Notice: the row opens the passage; grouped, its matching
+                 children unfold under it, behind a chevron; with previews, the
+                 start of its content -->
+            <template v-else>
+              <li>
                 <div
-                  v-for="col in columns"
-                  :key="col.key"
-                  class="cell"
+                  class="li container row"
+                  :class="{ 'is-selected': (isGrouped || hasPreviews) && isOpen(item.identifier) }"
+                  @click="goToPassage(item, $event)"
                 >
-                  <a :href="item.passageUrl?.href">
-                    {{ getRowValue(item, col.key) }}
-                  </a>
+                  <div
+                    v-for="(col, colIndex) in columns"
+                    :key="col.key"
+                    class="cell"
+                  >
+                    <a :href="item.passageUrl?.href">
+                      {{ getRowValue(item, col.key) }}
+                    </a>
+                    <!-- The other form of the title the search found -->
+                    <span
+                      v-if="hasPreviews && colIndex === 0 && item.matchedForm"
+                      class="matched-form"
+                    >
+                      « {{ item.matchedForm }} »
+                    </span>
+                    <!-- The passage it is read in, opened by its own link -->
+                    <router-link
+                      v-if="hasPreviews && colIndex === 0 && item.parentPassage"
+                      class="parent-passage"
+                      :to="item.parentPassage.url"
+                      @click.stop
+                    >
+                      (&lt; {{ item.parentPassage.title }})
+                    </router-link>
+                  </div>
+                  <div
+                    v-if="isGrouped || hasPreviews"
+                    class="cell"
+                    :class="hasRowDetail(item) ? (isOpen(item.identifier) ? 'chevron-down' : 'chevron-up') : ''"
+                  >
+                    <a
+                      v-if="hasRowDetail(item)"
+                      href="#"
+                      :aria-expanded="isOpen(item.identifier)"
+                      :aria-label="isGrouped ? 'Afficher les résultats' : 'Afficher le début du texte'"
+                      @click.stop.prevent="toggle(item.identifier)"
+                    />
+                  </div>
                 </div>
-              </div>
-            </li>
+              </li>
+              <li v-if="hasPreviews && item.preview && isOpen(item.identifier)">
+                <div class="li container row-details">
+                  <div
+                    class="cell"
+                    :style="{ gridColumn: '1 / -1' }"
+                  >
+                    <p class="row-preview">
+                      {{ item.preview }}
+                    </p>
+                  </div>
+                </div>
+              </li>
+              <li v-if="isGrouped && item.hits?.length && isOpen(item.identifier)">
+                <div class="li container row-details">
+                  <div
+                    class="cell"
+                    :style="{ gridColumn: '1 / -1' }"
+                  >
+                    <!-- Same design as the passages of a full-text search -->
+                    <div class="hits-container">
+                      <div
+                        v-if="areAllHitsShown(item.identifier)"
+                        class="hits-fold-row"
+                      >
+                        <button
+                          type="button"
+                          class="hits-fold is-active"
+                          title="Replier les passages"
+                          aria-label="Replier les passages"
+                          @click.stop="toggleAllHits(item.identifier, $event)"
+                        >
+                          <DirectionalChevron direction="up" />
+                        </button>
+                      </div>
+                      <ul class="hits-list">
+                        <li
+                          v-for="hit in visibleHits(item)"
+                          :key="hit.passageId"
+                        >
+                          <router-link
+                            v-if="hit.passageUrl"
+                            :to="hit.passageUrl"
+                            class="hit-breadcrumb"
+                          >
+                            <template
+                              v-for="(part, i) in buildBreadcrumbParts(hit)"
+                              :key="i"
+                            >
+                              <span
+                                v-if="i > 0"
+                                class="hit-breadcrumb-sep"
+                                aria-hidden="true"
+                              >&gt;</span>
+                              <span class="hit-breadcrumb-tag">{{ part }}</span>
+                            </template>
+                          </router-link>
+                          <ul v-if="hit.highlights?.length">
+                            <li
+                              v-for="phrase in hit.highlights"
+                              :key="phrase"
+                            >
+                              <span v-html="phrase" />
+                            </li>
+                          </ul>
+                        </li>
+                      </ul>
+                      <div
+                        v-if="isPassagesToggleVisible(item) && !areAllHitsShown(item.identifier)"
+                        class="hits-toggle-row"
+                      >
+                        <button
+                          type="button"
+                          class="hits-toggle"
+                          @click.stop="toggleAllHits(item.identifier, $event)"
+                        >
+                          Voir les {{ item.hits.length }} {{ childrenCountLabel(item.hits.length) }}
+                          <span class="hits-toggle-box">
+                            <DirectionalChevron direction="down" />
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            </template>
           </template>
         </template>
 
@@ -411,6 +530,14 @@
             <div class="cell">
               Cette collection ne semble pas avoir été indexée : la recherche sera
               disponible une fois l'indexation effectuée.
+            </div>
+          </div>
+        </li>
+
+        <li v-else-if="showAwaitingTerm" class="empty-row">
+          <div class="li container row">
+            <div class="cell">
+              Commencer une recherche pour obtenir les résultats.
             </div>
           </div>
         </li>
@@ -484,13 +611,22 @@ name: 'ResourcesList',
     isWithHighlights: Boolean,
     // Fragment search results: one row per fragment, linked to its passage
     isFragmentList: Boolean,
+    // Fragment rows are the passages read, each with its matching children (hits)
+    isGrouped: Boolean,
+    // Fragment rows unfold the start of their content (preview), a sub-passage links its passage
+    hasPreviews: Boolean,
+    // Hits shown before "Voir les N …", and the name of these hits, singular and plural
+    hitsPreviewLimit: { type: Number, default: 5 },
+    childrenCountLabels: { type: Object, default: null },
     // Name of the listed fragments in the results count, singular and plural
     // (e.g. "index" / "index"): an over-naive plural ("indexs") is never derived
     countLabels: { type: Object, default: null },
     // true / false after search is executed ; null when irrelevant (outside search mode or search missing scope collection)
     collectionIndexed: { type: Boolean, default: null },
     // Inconsistent search configuration, explained instead of "no results"
-    configWarning: { type: String, default: null }
+    configWarning: { type: String, default: null },
+    // No search run yet (searchConfig.displayResultsByDefault false): a message instead of the results
+    isAwaitingTerm: Boolean
   },
   emits: [
     'sort-change',
@@ -514,6 +650,10 @@ name: 'ResourcesList',
 
     // TABLE
     const isHighlights = computed(() => props.isWithHighlights)
+    // Rows unfold details: the hits of a document, or the children of a passage
+    const hasRowDetails = computed(() => isHighlights.value || props.isGrouped || props.hasPreviews)
+    // A notice row unfolds its children (grouped) or its preview
+    const hasRowDetail = (item) => props.isGrouped ? !!item.hits?.length : !!item.preview
 
     const openRows = ref([])
 
@@ -527,7 +667,6 @@ name: 'ResourcesList',
 
     const isOpen = (id) => openRows.value.includes(id)
 
-    const HITS_PREVIEW_LIMIT = 5
     const expandedHits = ref([])
 
     // Toggle rather than a one-way expansion: an expanded row can be folded
@@ -557,11 +696,15 @@ name: 'ResourcesList',
       }
     }
     const areAllHitsShown = id => expandedHits.value.includes(id)
-    const isPassagesToggleVisible = item => item.hits.length > HITS_PREVIEW_LIMIT
+    const childrenCountLabel = count => {
+      const labels = props.childrenCountLabels || { singular: 'passage', plural: 'passages' }
+      return count > 1 ? labels.plural : labels.singular
+    }
+    const isPassagesToggleVisible = item => item.hits.length > props.hitsPreviewLimit
     const visibleHits = item =>
       areAllHitsShown(item.identifier)
         ? item.hits
-        : item.hits.slice(0, HITS_PREVIEW_LIMIT)
+        : item.hits.slice(0, props.hitsPreviewLimit)
 
     const columns = computed(() => {
       const baseCols = (props.columnsConfig || []).filter(Boolean)
@@ -577,7 +720,7 @@ name: 'ResourcesList',
 
     //const table = useTable(dataSource, columns, pageSize, currentPage)
     const remoteTotalResults = computed(() =>
-      isHighlights.value && bucketsCount.value > 0
+      hasRowDetails.value && bucketsCount.value > 0
         ? bucketsCount.value
         : resultsCounts.value
     )
@@ -624,12 +767,16 @@ name: 'ResourcesList',
       () => isElasticSearch.value && hasNoRows.value && props.collectionIndexed === false
     )
 
+    const showAwaitingTerm = computed(
+      () => hasNoRows.value && !showNotIndexed.value && props.isAwaitingTerm
+    )
+
     const showConfigWarning = computed(
-      () => hasNoRows.value && !showNotIndexed.value && props.configWarning === 'level0'
+      () => hasNoRows.value && !showNotIndexed.value && !showAwaitingTerm.value && props.configWarning === 'level0'
     )
 
     const showNoResults = computed(
-      () => hasNoRows.value && !showNotIndexed.value && !showConfigWarning.value
+      () => hasNoRows.value && !showNotIndexed.value && !showAwaitingTerm.value && !showConfigWarning.value
     )
 
 
@@ -695,7 +842,7 @@ name: 'ResourcesList',
 
     // TEXT
     const documentCount = computed(() => {
-      return isHighlights.value && bucketsCount?.value > 0
+      return hasRowDetails.value && bucketsCount?.value > 0
         ? (bucketsCount?.value ?? 0)
         : resultsCounts.value
     })
@@ -707,6 +854,7 @@ name: 'ResourcesList',
     })
 
     const resultsSummaryText = computed(() => {
+      if (props.isAwaitingTerm) return ''
       const docs = documentCount.value
       const passages = passageCount.value
 
@@ -784,7 +932,7 @@ name: 'ResourcesList',
         return `${weight > 0 ? weight : defaultWeight}fr`
       })
 
-      if (isHighlights.value) {
+      if (hasRowDetails.value) {
         return [...widths, chevronWidth].join(' ')
       } else {
         return [...widths].join(' ')
@@ -868,15 +1016,19 @@ name: 'ResourcesList',
       pageNumber,
       bucketsCount,
       showNotIndexed,
+      showAwaitingTerm,
       showConfigWarning,
       showNoResults,
       isHighlights,
+      hasRowDetails,
+      hasRowDetail,
       toggle,
       isOpen,
       allRowsOpened,
       toggleAllRows,
       toggleAllHits,
       areAllHitsShown,
+      childrenCountLabel,
       isPassagesToggleVisible,
       visibleHits,
       columns,
@@ -1073,6 +1225,31 @@ name: 'ResourcesList',
 
 .list-mode .cell:nth-child(2n + 1) a {
   color: #000000;
+}
+
+/* The other form of the title found by the search, after the title */
+.list-mode .cell .matched-form {
+  margin-left: .4em;
+  font-style: italic;
+}
+
+/* The passage a sub-passage is read in, after its title: "(< FELTRUM)" */
+.list-mode .cell a.parent-passage {
+  margin-left: .4em;
+  color: #5a5a5a;
+}
+
+/* Start of the content of a notice row, two lines, on the grey of the passages */
+.list-mode .cell .row-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  padding: 1rem;
+  background-color: #f1f1f1;
+  white-space: normal;
 }
 
 /* Grey container: the passages and their toggle, the toggle is inside it */

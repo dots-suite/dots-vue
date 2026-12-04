@@ -30,7 +30,14 @@
           :class="{ 'input-error': invalidQueryMessage }"
           type="text"
           :placeholder="collectionName ? `Rechercher dans ${collectionName}` : 'Rechercher'"
-          @keyup.enter="submit"
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-expanded="autocomplete.isOpen.value"
+          :aria-controls="autocomplete.isOpen.value ? autocompleteId : null"
+          :aria-activedescendant="autocomplete.activeIndex.value >= 0 ? `${autocompleteId}-${autocomplete.activeIndex.value}` : null"
+          @keydown="onKeydown"
+          @click="autocomplete.open()"
+          @blur="autocomplete.close()"
         >
         <button
           v-if="term"
@@ -60,6 +67,14 @@
       >
         {{ invalidQueryMessage }}
       </div>
+      <SearchAutocomplete
+        v-if="autocomplete.isOpen.value"
+        :list-id="autocompleteId"
+        :items="autocomplete.items.value"
+        :active-index="autocomplete.activeIndex.value"
+        @choose="choose"
+        @toggle="autocomplete.toggle"
+      />
     </div>
   </div>
 </template>
@@ -69,9 +84,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from 'vuex'
 import { getDefaultSearchType, getInvalidQueryMessage, getSearchTypeOptions } from '@/composables/search-page'
+import useSearchAutocomplete from '@/composables/use-search-autocomplete'
+import SearchAutocomplete from './SearchAutocomplete.vue'
 
 export default {
   name: 'NavbarSearch',
+
+  components: { SearchAutocomplete },
 
   props: {
     // Route of the search page, from getSearchRoute()
@@ -83,10 +102,19 @@ export default {
       type: String,
       default: ''
     },
-    // searchConfig.searchType of the searched collection
-    searchTypeConfig: {
+    // searchConfig of the searched collection
+    searchConfig: {
       type: Object,
       default: () => ({})
+    },
+    // Settings of all collections: reading settings of the autocomplete's matches
+    collectionsConf: {
+      type: Array,
+      default: () => []
+    },
+    isDocProjectIdIncluded: {
+      type: Boolean,
+      default: false
     }
   },
 
@@ -96,13 +124,15 @@ export default {
     const router = useRouter()
     const store = useStore()
 
-    const searchTypeOptions = computed(() => getSearchTypeOptions(props.searchTypeConfig))
+    // searchConfig.searchType of the searched collection
+    const searchTypeConfig = computed(() => props.searchConfig?.searchType || {})
+    const searchTypeOptions = computed(() => getSearchTypeOptions(searchTypeConfig.value))
 
     // Starts on the search type of the current search, like the search page bar
     const activeSearch = store.state.search.byProject?.[store.state.search.activeProjectId]
     // No search yet: the default search type of the searched collection
     const searchType = ref(activeSearch?.isFulltextSearch == null
-      ? getDefaultSearchType(props.searchTypeConfig)
+      ? getDefaultSearchType(searchTypeConfig.value)
       : (activeSearch.isFulltextSearch ? 'fulltext' : 'notice'))
     const term = ref('')
     const inputEl = ref(null)
@@ -121,12 +151,39 @@ export default {
     // The search page reads q and searchType, runs the search, then drops them
     // Why the query cannot be searched, '' when it can (search-page.js)
     const invalidQueryMessage = computed(() =>
-      getInvalidQueryMessage(term.value, searchType.value, props.searchTypeConfig)
+      getInvalidQueryMessage(term.value, searchType.value, searchTypeConfig.value)
     )
+
+    // First matches under the bar, when the search type declares an autocomplete
+    const autocompleteId = 'navbar-search-autocomplete'
+    const autocomplete = useSearchAutocomplete({
+      term,
+      searchType,
+      searchConfig: computed(() => props.searchConfig),
+      collectionId: computed(() => props.searchRoute?.params?.collId),
+      collectionsConf: computed(() => props.collectionsConf),
+      isDocProjectIdIncluded: computed(() => props.isDocProjectIdIncluded)
+    })
+
+    // A match opens the document: the banner closes
+    const choose = (item) => {
+      autocomplete.choose(item)
+      emit('close')
+    }
 
     const clearTerm = () => {
       term.value = ''
       inputEl.value?.focus()
+    }
+
+    // The list's keys first (arrows, Enter on a chosen match, Escape), then
+    // Enter for the search page
+    const onKeydown = (event) => {
+      if (autocomplete.onKeydown(event)) {
+        if (event.key === 'Enter') emit('close')
+        return
+      }
+      if (event.key === 'Enter' && !event.isComposing) submit()
     }
 
     const submit = () => {
@@ -151,7 +208,11 @@ export default {
       switchSearchType,
       invalidQueryMessage,
       clearTerm,
-      submit
+      submit,
+      onKeydown,
+      autocompleteId,
+      autocomplete,
+      choose
     }
   }
 }
