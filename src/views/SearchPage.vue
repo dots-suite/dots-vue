@@ -804,10 +804,13 @@ export default {
     let typingPause = null
     const TYPING_PAUSE_MS = 400
 
-    // A pause in the typing or leaving the field searches the term typed, once:
-    // the store's term, the results and their highlight patterns stay together
+    // Search type with an autocomplete (Ducange notice search): a pause in the typing or leaving
+    // the field searches the term typed, once; the other types search on the button or Enter
+    const isSearchedWhileTyping = computed(() => !!getSearchTypeAutocomplete(searchTypeConfig.value, searchType.value))
+
     function searchTypedTerm () {
       clearTimeout(typingPause)
+      if (!isSearchedWhileTyping.value) return
       if ((inputTerm.value || '').trim() === searchedTerm) return
       executeSearches()
     }
@@ -940,9 +943,9 @@ export default {
         !inputTerm.value ||
         inputTerm.value.length === 0
       )
-      // A pause in the typing runs the search
+      // A pause in the typing runs the search (isSearchedWhileTyping)
       clearTimeout(typingPause)
-      typingPause = setTimeout(searchTypedTerm, TYPING_PAUSE_MS)
+      if (isSearchedWhileTyping.value) typingPause = setTimeout(searchTypedTerm, TYPING_PAUSE_MS)
     })
 
     onBeforeUnmount(() => clearTimeout(typingPause))
