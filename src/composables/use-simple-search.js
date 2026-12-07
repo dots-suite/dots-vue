@@ -79,18 +79,6 @@ export default function useSimpleSearch() {
     return !s.term || s.term.trim() === '' ? !!s.collectionId : false
   })
 
-  const groupbyField = computed(() => {
-    const s = searchState.value
-    if (!s) return ''
-    return !isResourceSearch.value && s.term ? 'resource_id' : ''
-  })
-
-  const withIds = computed(() => {
-    const s = searchState.value
-    if (!s) return 0
-    return s.term?.trim() ? 10000 : 0
-  })
-
   // ----------------------
   // MUTATIONS
   // ----------------------
@@ -208,13 +196,6 @@ export default function useSimpleSearch() {
             ? (addSearchTypePrefix(s.term, s.searchTypeConfig, searchType) || '***')
             : '')
 
-    let groupbyArg = ''
-    if (!baseline && groupbyField.value) {
-      groupbyArg = `&groupby[field]=${groupbyField.value}`
-      if (withIds.value) groupbyArg += `&groupby[with-ids]=${withIds.value}`
-      //if (s.afterKey) groupbyArg += `&groupby[after-page]=${s.afterKey}`
-    }
-
     let afterArg = ''
     if (!baseline && s.noHighlight === false && s.pageNum > 1) {
       afterArg = `&after=${s.afterKeys[s.pageNum - 1]}`
@@ -293,7 +274,7 @@ export default function useSimpleSearch() {
       ? 'page[number]=1&page[size]=1'
       : `page[number]=${s.pageNum}&page[size]=${s.pageSize}`
 
-    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&${filterArgs}&${pageArgs}${sortArg}${highlightArg}${groupbyArg}${collectionArg}${facetArgs}${rangesArg}${temporalArg}${excludeFacetsArg}${afterArg}${scopeArg}${prefixArg}`
+    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&${filterArgs}&${pageArgs}${sortArg}${highlightArg}${collectionArg}${facetArgs}${rangesArg}${temporalArg}${excludeFacetsArg}${afterArg}${scopeArg}${prefixArg}`
   }
 
   function updateQuery() {
