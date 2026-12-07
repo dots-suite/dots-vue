@@ -166,7 +166,7 @@
             :is-elastic-search="true"
             :total-buckets="search.bucketCount.value"
             :is-with-highlights="searchedWithHits"
-            :is-fragment-list="isFragmentSearch"
+            :is-fragment-list="isFragmentSearch && !isResourceGroupedResult"
             :is-grouped="isGroupedResult"
             :has-previews="isPreviewList"
             :hits-preview-limit="isGroupedResult ? groupedHitsPreviewLimit : undefined"
@@ -551,8 +551,14 @@ export default {
       }
     }
 
-    // Full-text search: the passages read (buckets), each with its matching children
-    const isGroupedResult = computed(() => isFragmentSearch.value && Array.isArray(search.result.value?.buckets))
+    // Search including both passages read and types read inside them (search-page.js, Ducange)
+    const isPassageGroupSearch = computed(() =>
+      isFragmentSearch.value && isGroupedFragmentSearch(searchConfig.value.include?.citeTypes, tocSettings?.editByCiteType))
+    // Full-text search of such a collection: the passages read (buckets), each with its matching
+    // children; other fragment searches get resources (buckets) with their matching fragments
+    const isGroupedResult = computed(() => isPassageGroupSearch.value && Array.isArray(search.result.value?.buckets))
+    const isResourceGroupedResult = computed(() =>
+      isFragmentSearch.value && !isPassageGroupSearch.value && Array.isArray(search.result.value?.buckets))
 
     // Children shown under a passage before "Voir les N …": as many as the autocomplete lists
     const groupedHitsPreviewLimit = computed(() =>
@@ -662,9 +668,10 @@ export default {
         sortKey: col.sortKey
       }))
 
-    // columns: an array, or "listSection" for the columns of the home page list
+    // columns: an array, or "listSection" for the columns of the home page list; the rows of a
+    // fragment search grouped by resource are resources, listed with the columns of that list
     const columns = computed(() => {
-      const configCols = searchConfig.value.columns === 'listSection'
+      const configCols = searchConfig.value.columns === 'listSection' || isResourceGroupedResult.value
         ? props.collectionConfig?.homePageSettings?.listSection?.columns
         : searchConfig.value.columns
 
@@ -873,8 +880,7 @@ export default {
     // Passages read listed with the fragments read inside them (search-page.js, Ducange: entries and
     // sub-entries), but grouped in full text: one row per fragment, its preview behind a chevron
     const isPreviewList = computed(() =>
-      isFragmentSearch.value && !isGroupedResult.value && !searchedWithHits.value &&
-      isGroupedFragmentSearch(searchConfig.value.include?.citeTypes, tocSettings?.editByCiteType))
+      isPassageGroupSearch.value && !isGroupedResult.value && !searchedWithHits.value)
 
     const searchTypeOptions = computed(() => getSearchTypeOptions(searchTypeConfig.value))
 
@@ -1138,6 +1144,7 @@ export default {
       executeSearches,
       searchTypedTerm,
       isGroupedResult,
+      isResourceGroupedResult,
       groupedHitsPreviewLimit,
       childrenCountLabels,
       activeFacetTags,
