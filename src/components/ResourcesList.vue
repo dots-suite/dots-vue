@@ -365,29 +365,29 @@
             </template>
             <!-- Notice: the row opens the passage; grouped, its matching
                  children unfold under it, behind a chevron; with previews, the
-                 start of its content -->
+                 row unfolds the start of its content and the title opens the passage -->
             <template v-else>
               <li>
                 <div
                   class="li container row"
                   :class="{ 'is-selected': (isGrouped || hasPreviews) && isOpen(item.identifier) }"
-                  @click="goToPassage(item, $event)"
+                  @click="onNoticeRowClick(item, $event)"
                 >
                   <div
                     v-for="(col, colIndex) in columns"
                     :key="col.key"
                     class="cell"
                   >
-                    <a :href="item.passageUrl?.href">
-                      {{ getRowValue(item, col.key) }}
-                    </a>
-                    <!-- The other form of the title the search found -->
-                    <span
-                      v-if="hasPreviews && colIndex === 0 && item.matchedForm"
-                      class="matched-form"
-                    >
-                      « {{ item.matchedForm }} »
-                    </span>
+                    <!-- With previews, the other form of the title the search found
+                         follows the title inside its link -->
+                    <a
+                      :href="item.passageUrl?.href"
+                      :class="{ 'passage-link': hasPreviews && colIndex === 0 }"
+                      @click="onNoticeTitleClick(item, colIndex, $event)"
+                    ><span class="link-text">{{ getRowValue(item, col.key) }}<span
+                        v-if="hasPreviews && colIndex === 0 && item.matchedForm"
+                        class="matched-form"
+                      > « {{ item.matchedForm }} »</span></span></a>
                     <!-- The passage it is read in, opened by its own link -->
                     <router-link
                       v-if="hasPreviews && colIndex === 0 && item.parentPassage"
@@ -395,7 +395,7 @@
                       :to="item.parentPassage.url"
                       @click.stop
                     >
-                      (&lt; {{ item.parentPassage.title }})
+                      (&lt; <span class="link-text">{{ item.parentPassage.title }}</span>)
                     </router-link>
                   </div>
                   <div
@@ -420,7 +420,10 @@
                     :style="{ gridColumn: '1 / -1' }"
                   >
                     <p class="row-preview">
-                      {{ item.preview }}
+                      <span
+                        v-clamp-text="item.preview"
+                        class="row-preview-text"
+                      />
                     </p>
                   </div>
                 </div>
@@ -592,6 +595,44 @@ const DEFAULT_COUNT_LABELS = { singular: 'result', plural: 'results' }
 
 export default {
 name: 'ResourcesList',
+  directives: {
+    // Writes the text, cut at the last word that fits within the max-height
+    // with the ●●● after it; cut again on resize
+    clampText: {
+      mounted (el, { value }) {
+        el._clampText = (value || '').trim()
+        el._clampFit = () => {
+          const words = el._clampText.split(/\s+/)
+          el.textContent = el._clampText
+          if (el.scrollHeight <= el.clientHeight + 1) return
+          let lo = 0
+          let hi = words.length - 1
+          while (lo < hi) {
+            const mid = Math.ceil((lo + hi) / 2)
+            el.textContent = words.slice(0, mid).join(' ')
+            if (el.scrollHeight <= el.clientHeight + 1) lo = mid
+            else hi = mid - 1
+          }
+          el.textContent = words.slice(0, lo).join(' ')
+        }
+        let width = 0
+        el._clampObserver = new ResizeObserver(([entry]) => {
+          if (entry.contentRect.width === width) return
+          width = entry.contentRect.width
+          el._clampFit()
+        })
+        el._clampObserver.observe(el)
+      },
+      updated (el, { value }) {
+        if ((value || '').trim() === el._clampText) return
+        el._clampText = (value || '').trim()
+        el._clampFit()
+      },
+      unmounted (el) {
+        el._clampObserver.disconnect()
+      }
+    }
+  },
   components: {
     DirectionalChevron,
     SortIcon,
@@ -960,6 +1001,23 @@ name: 'ResourcesList',
       return parts.filter(Boolean)
     }
 
+    // With previews, a click on the row unfolds the preview
+    const onNoticeRowClick = (item, event) => {
+      if (props.hasPreviews && hasRowDetail(item)) {
+        event.preventDefault()
+        toggle(item.identifier)
+        return
+      }
+      goToPassage(item, event)
+    }
+
+    // With previews, the title opens the passage, not the preview
+    const onNoticeTitleClick = (item, colIndex, event) => {
+      if (!props.hasPreviews || colIndex !== 0) return
+      event.stopPropagation()
+      goToPassage(item, event)
+    }
+
     const goToPassage = async (item, event) => {
       if (
         !item.passageUrl ||
@@ -1044,6 +1102,8 @@ name: 'ResourcesList',
       getTableHref,
       goToPageTable,
       goToPassage,
+      onNoticeRowClick,
+      onNoticeTitleClick,
       tableVariant,
       gridTemplateColumns
     }
@@ -1227,29 +1287,73 @@ name: 'ResourcesList',
   color: #000000;
 }
 
-/* The other form of the title found by the search, after the title */
+/* The other form of the title found by the search, after the title, in the
+   weight of the row rather than that of the link */
 .list-mode .cell .matched-form {
-  margin-left: .4em;
   font-style: italic;
+  font-weight: 500;
 }
 
-/* The passage a sub-passage is read in, after its title: "(< FELTRUM)" */
+/* The passage a sub-passage is read in, after its title: "(< FELTRUM)".
+   The space before it is a margin of what precedes, outside its clickable area */
 .list-mode .cell a.parent-passage {
-  margin-left: .4em;
   color: #5a5a5a;
+}
+.list-mode .cell a.passage-link:has(+ a.parent-passage) {
+  margin-right: .4em;
+}
+
+/* With previews, the row unfolds the preview: the text of its links is underlined */
+.list-mode .cell a.passage-link .link-text,
+.list-mode .cell a.parent-passage .link-text {
+  text-decoration: var(--text-decoration-hover);
+}
+.list-mode .cell a.parent-passage:hover {
+  text-decoration: none;
 }
 
 /* Start of the content of a notice row, two lines, on the grey of the passages */
 .list-mode .cell .row-preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
   margin: 0;
-  padding: 1rem;
+  position: relative;
+  padding: 1rem 1rem 1rem 2.5rem;
   background-color: #f1f1f1;
   white-space: normal;
+  /* same text as the full-text fragments */
+  font-family: inherit;
+  color: #5a5a5a;
+  font-size: 15px;
+  line-height: 1.4;
+}
+/* Quotation mark before the preview, upside down, in the collection colour */
+.list-mode .cell .row-preview::before {
+  content: "“";
+  position: absolute;
+  left: 1rem;
+  top: 0;
+  font-size: 2.1rem;
+  line-height: 1;
+  color: var(--fill-color);
+  font-family: Georgia, serif;
+  font-weight: 700;
+  transform: scaleY(-1);
+}
+
+.list-mode .cell .row-preview-text {
+  display: block;
+  max-height: 2.8em; /* two lines */
+  overflow: hidden;
+}
+/* ●●● as between the full-text fragments, right after the text */
+.list-mode .cell .row-preview-text::after {
+  content: " ●●●";
+  font-size: .7em;
+  /* bottom of the ● on the baseline of the text */
+  position: relative;
+  top: .1em;
+  white-space: pre-wrap;
+  padding-left: 1px;
+  color: var(--fill-color);
 }
 
 /* Grey container: the passages and their toggle, the toggle is inside it */
@@ -1850,7 +1954,7 @@ input[type=number] {
 
   /* Table rows */
 
-  .list-mode > li > .li.container > .cell:first-child a {
+  .list-mode > li > .li.container > .cell:first-child a:not(.parent-passage) {
     color: #000000;
   }
 
