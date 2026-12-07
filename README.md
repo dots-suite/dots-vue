@@ -101,6 +101,15 @@ yarn preview --mode=staging
 for staging.
 
 
+### Matomo tracking configuration
+
+Matomo tracking is optional and driven by two environment variables (set them in the `.env.*` files or in the deployment environment):
+
+- `VITE_APP_MATOMO_URL` — the Matomo instance base URL (e.g. `https://matomo.example.com/matomo`)
+- `VITE_APP_MATOMO_SITE_ID` — the Matomo site ID
+
+Tracking is enabled only when **both** variables are set and non-empty. When enabled, page views are tracked automatically on every router navigation and link tracking is active, without cookies. When they are empty (or absent), the Matomo plugin is not loaded at all, so development builds are not tracked by default.
+
 ### Lints and fixes files
 ```
 yarn lint

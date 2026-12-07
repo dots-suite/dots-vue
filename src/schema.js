@@ -14,5 +14,7 @@ export const ViteAppConfig = z
     ),
     VITE_APP_CUSTOM_SETTINGS_PATH: z.string().optional(),
     VITE_APP_ELASTICSEARCH_URL: z.string().optional(),
-    VITE_APP_SEARCH_RESULT_PER_PAGE: z.string().optional()
+    VITE_APP_SEARCH_RESULT_PER_PAGE: z.string().optional(),
+    VITE_APP_MATOMO_URL: z.string().optional(),
+    VITE_APP_MATOMO_SITE_ID: z.string().optional()
   })

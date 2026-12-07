@@ -117,6 +117,18 @@ The value feeds the search store, which is the single source for both the query 
 the page count displayed, so the two can never disagree. It is capped at **200** on both sides,
 whatever is written here.
 
+### `VITE_APP_MATOMO_URL` and `VITE_APP_MATOMO_SITE_ID`
+
+Matomo tracking: the base URL of the Matomo instance and the site ID.
+
+```
+VITE_APP_MATOMO_URL=https://matomo.example.com/matomo
+VITE_APP_MATOMO_SITE_ID=1
+```
+
+Optional. Tracking is on only when both are set and non-empty: page views are then tracked on every
+router navigation, with link tracking and without cookies. Otherwise the Matomo plugin is not loaded.
+
 ## Validation stops the build
 
 The variables are declared as a [zod](https://zod.dev/) schema in `src/schema.js`, and `vite.config.js`
