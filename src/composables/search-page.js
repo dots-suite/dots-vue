@@ -1,3 +1,6 @@
+import { facetIdOf } from '@/composables/facet-keys'
+import { mergedResourceIds } from '@/composables/merged-resources'
+
 const isDocProjectIdIncluded = `${import.meta.env.VITE_APP_DOCUMENT_ROUTE_INCLUDE_PROJECT_ID}`.toLowerCase() === 'true'
 
 // The settings files as the router and CustomPageLoader read them: a custom
@@ -34,6 +37,40 @@ export function getSearchRoute (collectionIds) {
 // "search"): the navbar's magnifier is left out there
 export const isSearchHomeOf = (collectionConfig) =>
   collectionConfig?.homePageSettings?.listSection?.displayMode === 'search'
+
+// Ids a value of the toggle (searchConfig.facetToggle) filters on: a collection with mergedResources stands for them
+const toggleIdsOf = (conf, collectionConfig, id) => {
+  const merged = mergedResourceIds(collectionConfig)
+  return conf.key === 'resources' && id === collectionConfig?.collectionId && merged.length ? merged : [id]
+}
+
+// Id of the toggle's value selected among `selected` (facets.selected of a search), else of its first value;
+// null without a toggle
+export function getToggleValueId (searchConfig, collectionConfig, selected = {}) {
+  const conf = searchConfig?.facetToggle
+  if (!conf?.key || conf.values?.length !== 2) return null
+  const selectedIds = (selected[conf.key] || []).map(facetIdOf)
+  const value = conf.values.find(v => toggleIdsOf(conf, collectionConfig, v.id).some(id => selectedIds.includes(id)))
+  return (value || conf.values[0]).id
+}
+
+// Facet filter of a value of the toggle, {} without one
+export function getToggleFacets (searchConfig, collectionConfig, valueId) {
+  const conf = searchConfig?.facetToggle
+  if (!conf?.key || valueId == null) return {}
+  return { [conf.key]: toggleIdsOf(conf, collectionConfig, valueId).map(id => `${id}###${id}`) }
+}
+
+// Placeholder of a search bar: the one of the toggle's value, its label on a narrow screen, else
+// "Rechercher dans <collection>"
+export function getSearchPlaceholder (searchConfig, valueId, collectionName, isNarrow = false) {
+  const value = searchConfig?.facetToggle?.values?.find(v => v.id === valueId)
+  if (value?.placeholder) return isNarrow ? value.label : value.placeholder
+  return collectionName ? `Rechercher dans ${collectionName}` : 'Rechercher'
+}
+
+// Screens where the search bars shorten their texts
+export const NARROW_SEARCH_BAR_QUERY = '(max-width: 480px)'
 
 // Settings of a search type (searchConfig.searchType.options.<type>), with
 // the defaults of the settings when a collection has none

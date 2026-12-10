@@ -35,7 +35,7 @@
                   class="input is-medium"
                   :class="isInvalidQuery ? 'input-error' : ''"
                   type="text"
-                  :placeholder="`Rechercher dans ${searchCollectionName}`"
+                  :placeholder="searchPlaceholder"
                   v-model="inputTerm"
                   @keyup.enter="executeSearches"
                   @blur="searchTypedTerm"
@@ -83,10 +83,20 @@
               <span class="search-reset-label">Réinitialiser</span>
             </button>
           </div>
+          <div
+            v-if="toggleFacet"
+            class="facet-toggle-row"
+          >
+            <FacetToggle
+              :values="toggleFacet.values"
+              :label="toggleFacet.label"
+              @select="selectToggleValue"
+            />
+          </div>
           <div class="active-filters-and-sliders">
             <ActiveSearchFilters
               :facets="activeFacetTags"
-              :facets-config="visibleFacets"
+              :facets-config="tagFacetsConfig"
               :ranges="ranges"
               :temporal-facets="visibleTemporal"
               :sidebar-open="sidebarOpen"
@@ -192,12 +202,14 @@ import { useStore } from 'vuex'
 import { useRoute, useRouter } from 'vue-router'
 import useSimpleSearch from '@/composables/use-simple-search'
 
-import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearchTypeAutocomplete, getSearchTypeOptions, getSearchTypeSetting, isGroupedFragmentSearch } from '@/composables/search-page'
+import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearchPlaceholder, NARROW_SEARCH_BAR_QUERY, getSearchTypeAutocomplete, getSearchTypeOptions, getSearchTypeSetting, isGroupedFragmentSearch } from '@/composables/search-page'
 import ResourcesList from '@/components/ResourcesList.vue'
 import SearchFacets from '@/components/SearchFacets.vue'
 import ActiveSearchFilters from '@/components/ActiveSearchFilters.vue'
+import FacetToggle from '@/components/FacetToggle.vue'
+import useMediaQuery from '@/composables/media-query'
 import { mergedResourceIds, resourceLabelOf } from '@/composables/merged-resources'
-import { facetIdOf, isFacetValueSelected } from '@/composables/facet-keys'
+import { facetIdOf, facetKeyOf, isFacetValueSelected } from '@/composables/facet-keys'
 import { fold } from '@/composables/search-highlight'
 
 // Facets that do not come from the metadata: resources narrows the perimeter like collections
@@ -214,7 +226,8 @@ export default {
   components: {
     SearchFacets,
     ActiveSearchFilters,
-    ResourcesList
+    ResourcesList,
+    FacetToggle
   },
   props: {
     isDocProjectIdIncluded: {
@@ -479,6 +492,51 @@ export default {
         (a,b)=>a.order-b.order
       )
     })
+
+    // Toggle under the search bar (searchConfig.facetToggle) between the two values it declares, whatever the
+    // panel shows of the facet: shown and selected before any search
+    const toggleFacet = computed(() => {
+      const conf = searchConfig.value.facetToggle
+      if (!conf?.key || conf.values?.length !== 2) return null
+      const selectedKeys = activeFacetTags.value.filter(tag => tag.facetType === conf.key).map(tag => tag.raw)
+      const values = conf.values.map(({ id, label }) => {
+        // The merged work stands for its merged resources
+        const work = conf.key === 'resources' && mergedWork.value?.id === id ? mergedWork.value : null
+        const value = { id, label, facet_key: work ? work.key : `${id}###${label}` }
+        return { ...value, selected: isFacetValueSelected(value, selectedKeys) }
+      })
+      return { key: conf.key, label: conf.label || DEFAULT_FACET_LABELS[conf.key] || conf.key, values }
+    })
+
+    // Labels of the filter tags: the toggle's facet named before any search too
+    const tagFacetsConfig = computed(() =>
+      toggleFacet.value && !visibleFacets.value.some(facet => facet.key === toggleFacet.value.key)
+        ? [...visibleFacets.value, { key: toggleFacet.value.key, label: toggleFacet.value.label }]
+        : visibleFacets.value
+    )
+
+    // The toggle always filters: with none of its values selected, its first one is. True when selected here
+    function selectToggleDefault() {
+      const toggle = toggleFacet.value
+      if (!toggle || toggle.values.some(value => value.selected)) return false
+      facetKeysOf(toggle.key, facetKeyOf(toggle.values[0])).forEach(value => search.setFacet({ facetType: toggle.key, value }))
+      return true
+    }
+
+    // Selects a value of the toggle, then searches unless isSearched is false
+    function selectToggleValue(value, isSearched = true) {
+      if (value.selected) return
+      const facetType = toggleFacet.value.key
+      toggleFacet.value.values.filter(v => v.selected)
+        .forEach(v => facetKeysOf(facetType, facetKeyOf(v)).forEach(facetKey => search.removeFacet({ facetType, facetKey })))
+      facetKeysOf(facetType, facetKeyOf(value)).forEach(key => search.setFacet({ facetType, value: key }))
+      if (isSearched) executeSearches()
+    }
+
+    const isNarrow = useMediaQuery(NARROW_SEARCH_BAR_QUERY)
+    const searchPlaceholder = computed(() => getSearchPlaceholder(
+      searchConfig.value, toggleFacet.value?.values.find(value => value.selected)?.id, searchCollectionName.value, isNarrow.value
+    ))
 
     // One rank for both kinds: a temporal facet ordered after the terms ones
     // by the backend is listed after them too. The backend may list the same
@@ -755,6 +813,7 @@ export default {
         facetType: tag.facetType,
         facetKey
       }))
+      selectToggleDefault()
       applyFilters()
     }
 
@@ -769,6 +828,7 @@ export default {
         .forEach(field => {
           search.setRange(field, null)
         })
+      selectToggleDefault()
     }
 
     function clearAllFilters(){
@@ -1070,27 +1130,30 @@ export default {
     const _hasResults = (_existingState?.totalCount ?? 0) > 0
 
     // A search sent from the navbar banner (AppNavbar > NavbarSearch):
-    // ?q=<term>&searchType=notice|fulltext. Applied, run, then dropped from the URL
+    // ?q=<term>&searchType=notice|fulltext&facetToggle=<value id>. Applied, run, then dropped from the URL
     // so the bar stays the only source of the query.
     const applyRouteQuery = () => {
-      const { q, searchType: routeSearchType, ...otherQuery } = route.query
+      const { q, searchType: routeSearchType, facetToggle: routeToggleId, ...otherQuery } = route.query
       if (q === undefined && routeSearchType === undefined) return false
 
       if (routeSearchType === 'fulltext' || routeSearchType === 'notice') {
         search.setIsFulltextSearch(routeSearchType === 'fulltext')
       }
+      const routeToggleValue = toggleFacet.value?.values.find(value => value.id === routeToggleId)
+      if (routeToggleValue) selectToggleValue(routeToggleValue, false)
       inputTerm.value = typeof q === 'string' ? q : ''
       router.replace({ query: otherQuery, hash: route.hash })
       executeSearches()
       return true
     }
 
-    if (!applyRouteQuery() && !_hasResults) {
+    const isToggleDefaulted = selectToggleDefault()
+    if (!applyRouteQuery() && (!_hasResults || isToggleDefaulted)) {
       executeSearches()
     }
 
     // Banner search while this page is already open
-    watch(() => [route.query.q, route.query.searchType], applyRouteQuery)
+    watch(() => [route.query.q, route.query.searchType, route.query.facetToggle], applyRouteQuery)
 
     // The sidebar sticks below the search header, whose height changes with
     // the number of active filter tags: a fixed value would be wrong from
@@ -1195,6 +1258,10 @@ export default {
       groupedHitsPreviewLimit,
       childrenCountLabels,
       activeFacetTags,
+      toggleFacet,
+      tagFacetsConfig,
+      selectToggleValue,
+      searchPlaceholder,
       removeActiveFacet,
       removeActiveRange,
       clearAllFilters,
@@ -1944,6 +2011,11 @@ input[type="number"]::-webkit-inner-spin-button {
      padding bottom : prevent last facet touches the footer
      note : padding under an opened overlay remains 24px. */
   padding: 22px 24px 24px 1rem;
+}
+
+/* Padding, not margins: they would go through the header, which has none */
+.facet-toggle-row {
+  padding: 12px 0;
 }
 
 .active-filters-and-sliders {

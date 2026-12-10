@@ -1,7 +1,7 @@
 <template>
   <div
     class="navbar-search"
-    :class="{ 'has-error': invalidQueryMessage, 'is-embedded': isEmbedded }"
+    :class="{ 'has-error': invalidQueryMessage, 'is-embedded': isEmbedded, 'has-toggle': toggleFacet }"
     @click.stop
     @keydown.esc="$emit('close')"
   >
@@ -29,7 +29,7 @@
           class="input"
           :class="{ 'input-error': invalidQueryMessage }"
           type="text"
-          :placeholder="collectionName ? `Rechercher dans ${collectionName}` : 'Rechercher'"
+          :placeholder="searchPlaceholder"
           role="combobox"
           aria-autocomplete="list"
           :aria-expanded="autocomplete.isOpen.value"
@@ -76,6 +76,16 @@
         @toggle="autocomplete.toggle"
       />
     </div>
+    <div
+      v-if="toggleFacet"
+      class="facet-toggle-row"
+    >
+      <FacetToggle
+        :values="toggleFacet.values"
+        :label="toggleFacet.label"
+        @select="selectToggleValue"
+      />
+    </div>
   </div>
 </template>
 
@@ -83,14 +93,16 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useStore } from 'vuex'
-import { getDefaultSearchType, getInvalidQueryMessage, getSearchTypeOptions } from '@/composables/search-page'
+import { getDefaultSearchType, getInvalidQueryMessage, getSearchPlaceholder, getSearchTypeOptions, NARROW_SEARCH_BAR_QUERY, getToggleFacets, getToggleValueId } from '@/composables/search-page'
 import useSearchAutocomplete from '@/composables/use-search-autocomplete'
 import SearchAutocomplete from './SearchAutocomplete.vue'
+import FacetToggle from './FacetToggle.vue'
+import useMediaQuery from '@/composables/media-query'
 
 export default {
   name: 'NavbarSearch',
 
-  components: { SearchAutocomplete },
+  components: { SearchAutocomplete, FacetToggle },
 
   props: {
     // Route of the search page, from getSearchRoute()
@@ -162,13 +174,34 @@ export default {
 
     // First matches under the bar, when the search type declares an autocomplete
     const autocompleteId = 'navbar-search-autocomplete'
+    const collectionId = computed(() => props.searchRoute?.params?.collId)
+    const collectionConfig = computed(() => props.collectionsConf.find(conf => conf.collectionId === collectionId.value))
+    // Value of the toggle (searchConfig.facetToggle): the one of the current search of this collection, else its
+    // first one; sent to the search page with the query
+    const isSameCollection = [activeSearch?.collectionId, activeSearch?.activeCollectionId].includes(collectionId.value)
+    const toggleValueId = ref(getToggleValueId(props.searchConfig, collectionConfig.value, isSameCollection ? activeSearch?.facets?.selected : {}))
+    const toggleFacet = computed(() => {
+      const conf = props.searchConfig?.facetToggle
+      if (toggleValueId.value == null) return null
+      const values = conf.values.map(({ id, label }) => ({ id, label, selected: id === toggleValueId.value }))
+      return { label: conf.label || conf.key, values }
+    })
+    const selectToggleValue = (value) => {
+      toggleValueId.value = value.id
+      inputEl.value?.focus()
+    }
+    const isNarrow = useMediaQuery(NARROW_SEARCH_BAR_QUERY)
+    const searchPlaceholder = computed(() => getSearchPlaceholder(props.searchConfig, toggleValueId.value, props.collectionName, isNarrow.value))
+    // Matches in the toggle's value
+    const toggleFacets = computed(() => getToggleFacets(props.searchConfig, collectionConfig.value, toggleValueId.value))
     const autocomplete = useSearchAutocomplete({
       term,
       searchType,
       searchConfig: computed(() => props.searchConfig),
-      collectionId: computed(() => props.searchRoute?.params?.collId),
+      collectionId,
       collectionsConf: computed(() => props.collectionsConf),
-      isDocProjectIdIncluded: computed(() => props.isDocProjectIdIncluded)
+      isDocProjectIdIncluded: computed(() => props.isDocProjectIdIncluded),
+      facets: toggleFacets
     })
 
     // A match opens the document: the banner closes
@@ -196,7 +229,7 @@ export default {
       if (invalidQueryMessage.value) return
       router.push({
         ...props.searchRoute,
-        query: { q: term.value.trim(), searchType: searchType.value }
+        query: { q: term.value.trim(), searchType: searchType.value, ...(toggleValueId.value != null && { facetToggle: toggleValueId.value }) }
       })
       emit('close')
     }
@@ -220,7 +253,10 @@ export default {
       onKeydown,
       autocompleteId,
       autocomplete,
-      choose
+      choose,
+      toggleFacet,
+      selectToggleValue,
+      searchPlaceholder
     }
   }
 }
@@ -571,6 +607,23 @@ export default {
   .input.input-error,
   .input.input-error:focus {
     padding-right: 30px;
+  }
+}
+/* The toggle under the bar, the band growing to hold it */
+.navbar-search.has-toggle {
+  flex-wrap: wrap;
+  row-gap: 0;
+  height: auto;
+  padding-bottom: 12px;
+}
+.facet-toggle-row {
+  flex-basis: 100%;
+  padding-top: 12px;
+}
+/* From 1024px down the query error under the bar: the toggle under it */
+@media screen and (max-width: 1024px) {
+  .navbar-search.has-error .facet-toggle-row {
+    padding-top: 38px;
   }
 }
 /* In a page: the bar alone, in the flow, over the width it is given */

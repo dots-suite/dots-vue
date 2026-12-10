@@ -52,6 +52,7 @@ const getPassageChildren = (resourceId, passageId) => {
  * - collectionId: the searched collection
  * - collectionsConf: settings of all collections (reading settings of the hits)
  * - isDocProjectIdIncluded: document routes carry the project id
+ * - facets: facet filter of the matches, { facetType: [keys] } (the toggle's)
  * - onChoose: called with the chosen item, before the document opens (the
  *   search page records the term as a search, for the way back)
  */
@@ -62,6 +63,7 @@ export default function useSearchAutocomplete ({
   collectionId,
   collectionsConf,
   isDocProjectIdIncluded,
+  facets,
   onChoose
 }) {
   const router = useRouter()
@@ -132,7 +134,8 @@ export default function useSearchAutocomplete ({
       (isGrouped ? `&editByCiteType=${editByCiteType.value.map(encodeURIComponent).join(',')}` : '')
     const sort = conf.defaultSort ? `&sort=${encodeURIComponent(conf.defaultSort)}` : ''
     const collection = unref(collectionId) ? `&collectionId=${encodeURIComponent(unref(collectionId))}` : ''
-    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&page[number]=1&page[size]=${settings.value.size}&no-highlight${sort}${collection}${scope}${prefix}`
+    const facetFilter = Object.keys(unref(facets) || {}).length ? `&facets=${encodeURIComponent(JSON.stringify(unref(facets)))}` : ''
+    return `${_baseApiURL}/search?query=${encodeURIComponent(termValue)}&page[number]=1&page[size]=${settings.value.size}&no-highlight${sort}${collection}${facetFilter}${scope}${prefix}`
   }
 
   // Route of a hit: a passage (fragment search) or a whole document
@@ -161,8 +164,8 @@ export default function useSearchAutocomplete ({
 
   let timer = null
   let controller = null
-  // Term of the items shown
-  let fetchedQuery = ''
+  // Request of the items shown
+  let fetchedUrl = ''
 
   const cancel = () => {
     clearTimeout(timer)
@@ -188,16 +191,19 @@ export default function useSearchAutocomplete ({
     return { ...match, matchingChildren: matchingChildren.length ? matchingChildren : null }
   }
 
-  const fetchItems = async (raw) => {
+  // Request of the term: a new one with another search type or facet filter too
+  const requestUrl = computed(() => query.value ? buildUrl(query.value) : '')
+
+  const fetchItems = async (url) => {
     controller = new AbortController()
     const { signal } = controller
     try {
-      const response = await fetch(buildUrl(raw), { mode: 'cors', signal })
+      const response = await fetch(url, { mode: 'cors', signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const data = await response.json()
       // A later keystroke asked again: its answer wins
       if (signal.aborted) return
-      fetchedQuery = raw
+      fetchedUrl = url
       matches.value = (Array.isArray(data.buckets) ? data.buckets.map(groupOf) : (data.data || []).map(matchOf))
         .filter(match => match.route)
       expanded.value = new Set(matches.value.filter(match => match.matchingChildren).map(match => match.id))
@@ -205,7 +211,7 @@ export default function useSearchAutocomplete ({
       fetchChildren(matches.value)
     } catch (error) {
       if (error.name !== 'AbortError') {
-        fetchedQuery = ''
+        fetchedUrl = ''
         matches.value = []
       }
     }
@@ -272,16 +278,16 @@ export default function useSearchAutocomplete ({
     })
   }
 
-  watch(query, (raw) => {
+  watch(requestUrl, (url) => {
     cancel()
     dismissed.value = false
-    if (!raw) {
-      fetchedQuery = ''
+    if (!url) {
+      fetchedUrl = ''
       matches.value = []
       activeIndex.value = -1
       return
     }
-    timer = setTimeout(() => fetchItems(raw), DEBOUNCE_MS)
+    timer = setTimeout(() => fetchItems(url), DEBOUNCE_MS)
   })
 
   onBeforeUnmount(cancel)
@@ -296,9 +302,9 @@ export default function useSearchAutocomplete ({
   // found in the bar on the way back to the search page)
   const open = () => {
     dismissed.value = false
-    if (!query.value || fetchedQuery === query.value) return
+    if (!requestUrl.value || fetchedUrl === requestUrl.value) return
     cancel()
-    fetchItems(query.value)
+    fetchItems(requestUrl.value)
   }
 
   const choose = (item) => {
