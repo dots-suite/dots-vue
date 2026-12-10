@@ -990,6 +990,7 @@ export default {
     const isViewerShown = () => String(layout.getViewMode()).includes('images')
     const readingFacsimile = useReadingFacsimile({
       enabled: computed(() => manifestIsAvailable.value && layout.getViewMode() !== 'images-mode'),
+      manifestId: computed(() => manifest.value && getManifestId(manifest.value)),
       onRead: (facsimile) => {
         setFacsimileCanvas(facsimile)
         if (!isImageViewer.value && isViewerShown()) miradorInstance.showCanvas(facsimile.manifestId, facsimile.canvasId)

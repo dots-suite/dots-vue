@@ -26,10 +26,11 @@ const navigationBottom = () =>
  *
  * @param {object} options
  * - enabled: ref, true while the text is shown (its page breaks give the page read)
+ * - manifestId: ref, the main manifest: only its page breaks give the page read (not a witness's)
  * - onRead: called with { manifestId, canvasId, align } of the page read; align 'end'
  *   when the reading went back to it: the text read is at the bottom of its image
  */
-export default function useReadingFacsimile ({ enabled, onRead }) {
+export default function useReadingFacsimile ({ enabled, manifestId, onRead }) {
   let isHeld = false
   let isPlanned = false
   // The page break read last, to tell a reading going back
@@ -38,7 +39,8 @@ export default function useReadingFacsimile ({ enabled, onRead }) {
   const update = () => {
     isPlanned = false
     if (!unref(enabled) || isHeld) return
-    const breaks = pageBreaks()
+    const main = unref(manifestId)
+    const breaks = pageBreaks().filter(element => !main || element.dataset.manifestId === main)
     if (!breaks.length) return
     const line = window.innerHeight * READING_LINE
     let index = 0
