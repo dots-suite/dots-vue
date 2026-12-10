@@ -39,6 +39,11 @@ export function getSearchTypeOption (searchTypeConfig, searchType) {
   return { ...DEFAULT_SEARCH_TYPE_OPTION, ...option, labels: { ...option.labels } }
 }
 
+// A display setting of searchConfig (countLabel, childrenCountLabel, columns): the search
+// type's own (searchType.options.<type>) when it has one, else the searchConfig one
+export const getSearchTypeSetting = (searchConfig, searchType, key) =>
+  searchConfig?.searchType?.options?.[searchType]?.[key] ?? searchConfig?.[key]
+
 // Search type of a reader who has not chosen one yet
 export const getDefaultSearchType = (searchTypeConfig) =>
   SEARCH_TYPES.includes(searchTypeConfig?.default) ? searchTypeConfig.default : 'fulltext'

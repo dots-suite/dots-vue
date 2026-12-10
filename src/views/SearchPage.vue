@@ -192,7 +192,7 @@ import { useStore } from 'vuex'
 import { useRoute, useRouter } from 'vue-router'
 import useSimpleSearch from '@/composables/use-simple-search'
 
-import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearchTypeAutocomplete, getSearchTypeOptions, isGroupedFragmentSearch } from '@/composables/search-page'
+import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearchTypeAutocomplete, getSearchTypeOptions, getSearchTypeSetting, isGroupedFragmentSearch } from '@/composables/search-page'
 import ResourcesList from '@/components/ResourcesList.vue'
 import SearchFacets from '@/components/SearchFacets.vue'
 import ActiveSearchFilters from '@/components/ActiveSearchFilters.vue'
@@ -296,7 +296,7 @@ export default {
     }, { immediate: true })
 
     const fragmentCountLabels = computed(() => {
-      const labels = searchConfig.value.countLabel || {}
+      const labels = getSearchTypeSetting(searchConfig.value, searchType.value, 'countLabel') || {}
       return {
         singular: labels.singular || 'result',
         plural: labels.plural || labels.singular || 'results'
@@ -566,7 +566,7 @@ export default {
     )
     // Name of the children listed under a passage read (e.g. "sous-vedette" / "sous-vedettes")
     const childrenCountLabels = computed(() => {
-      const labels = searchConfig.value.childrenCountLabel || {}
+      const labels = getSearchTypeSetting(searchConfig.value, searchType.value, 'childrenCountLabel') || {}
       return {
         singular: labels.singular || 'passage',
         plural: labels.plural || labels.singular || 'passages'
@@ -668,12 +668,13 @@ export default {
         sortKey: col.sortKey
       }))
 
-    // columns: an array, or "listSection" for the columns of the home page list; the rows of a
-    // fragment search grouped by resource are resources, listed with the columns of that list
+    // columns (of the search type, else of searchConfig): an array, or "listSection" for the columns of
+    // the home page list; the rows of a fragment search grouped by resource are listed with the latter
     const columns = computed(() => {
-      const configCols = searchConfig.value.columns === 'listSection' || isResourceGroupedResult.value
+      const searchTypeCols = getSearchTypeSetting(searchConfig.value, searchType.value, 'columns')
+      const configCols = searchTypeCols === 'listSection' || isResourceGroupedResult.value
         ? props.collectionConfig?.homePageSettings?.listSection?.columns
-        : searchConfig.value.columns
+        : searchTypeCols
 
       if (Array.isArray(configCols) && configCols.length > 0) {
         return toColumns(configCols)
