@@ -508,7 +508,19 @@
           <div
             id="vue-mirador-container"
             ref="miradorContainer"
+            @mousemove="moveAnnotationTooltip"
+            @mouseleave="annotationTooltip.isShown = false"
           />
+          <!-- The note of the annotation hovered on the image (facsimileAnnotations), beside the pointer -->
+          <p
+            v-if="miradorAnnotationText && annotationTooltip.isShown"
+            class="mirador-annotation-tooltip"
+            :class="{ 'is-left': annotationTooltip.isLeft }"
+            :style="{ left: `${annotationTooltip.x}px`, top: `${annotationTooltip.y}px` }"
+            role="tooltip"
+          >
+            {{ miradorAnnotationText }}
+          </p>
           <!-- The manifest loaded but not the image of this canvas (its IIIF image server) -->
           <p
             v-if="miradorImageError"
@@ -951,6 +963,14 @@ export default {
 
     const miradorInstance = useMirador(miradorContainer)
     const miradorImageError = miradorInstance.imageError
+    const miradorAnnotationText = miradorInstance.hoveredAnnotationText
+    // The pointer over the viewer, in its box; on its right half, the tooltip opens on the left
+    const annotationTooltip = ref({ x: 0, y: 0, isLeft: false, isShown: false })
+    const moveAnnotationTooltip = (event) => {
+      const box = event.currentTarget.getBoundingClientRect()
+      const x = event.clientX - box.left
+      annotationTooltip.value = { x, y: event.clientY - box.top, isLeft: x > box.width / 2, isShown: true }
+    }
     // provide an uninitialized instance of Mirador
     provide('mirador', miradorInstance)
     provide('manifests-by-url', manifestsByUrl)
@@ -2105,7 +2125,7 @@ export default {
     // Initialiser Mirador dès que le container est disponible dans le DOM
       watch(miradorContainer, async (newContainer, oldContainer) => {
       if (newContainer && !oldContainer) {
-        await miradorInstance.initialize()
+        await miradorInstance.initialize({ annotations: collConfig.value?.facsimileAnnotations === true })
         await updateDisplayedManifest()
       }
     })
@@ -2312,6 +2332,9 @@ export default {
       facsimileColumnCssStyle,
       miradorContainer,
       miradorImageError,
+      miradorAnnotationText,
+      annotationTooltip,
+      moveAnnotationTooltip,
       isImageViewer,
       facsimileCanvas,
       chooseFacsimile,
@@ -2696,6 +2719,28 @@ export default {
   position: relative;
   z-index: 1;
   width: calc(100% - 300px - 10px);
+}
+
+/* Beside the pointer, which it does not catch */
+.mirador-annotation-tooltip {
+  position: absolute;
+  z-index: 10;
+  max-width: min(320px, 60%);
+  margin: 0;
+  padding: 6px 10px;
+  transform: translate(14px, 16px);
+  border: 1px solid var(--fill-color);
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.97);
+  color: #1a1a1a;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+
+  &.is-left {
+    transform: translate(calc(-100% - 14px), 16px);
+  }
 }
 
 /* Over the viewer, which stays usable around it (other canvases, manifests) */

@@ -10,6 +10,8 @@ export default function useMirador(container) {
   let unsubscribeErrors = null
   // Idem pour le suivi du canvas affiché
   let unsubscribeCanvas = null
+  // And for the annotation hovered
+  let unsubscribeHovered = null
 
   const baseConfig = {
     windows: [],
@@ -48,10 +50,13 @@ export default function useMirador(container) {
   // Le canvas affiché, { manifestId, canvasId } : DocumentPage y suit la navigation du lecteur
   // dans Mirador (flèches, vignettes) pour mener le texte à la page
   const shownCanvas = shallowRef(null)
+  // Text of the annotation hovered on the image, '' for none (facsimileAnnotations): DocumentPage shows it
+  const hoveredAnnotationText = ref('')
 
   const instance = {
     imageError,
     shownCanvas,
+    hoveredAnnotationText,
     retryImages,
     initialize,
     loadManifest,
@@ -66,7 +71,9 @@ export default function useMirador(container) {
     miradorStore: null
   }
 
-  function initialize() {
+  // options.annotations: the annotations of the manifests (otherContent, annotations) drawn on the image,
+  // without opening Mirador's annotations panel (facsimileAnnotations)
+  function initialize(options = {}) {
 
     if (!container.value) {
       console.warn('mirador initialize: no container')
@@ -85,12 +92,22 @@ export default function useMirador(container) {
     }
     unsubscribeCanvas?.()
     unsubscribeCanvas = null
+    unsubscribeHovered?.()
+    unsubscribeHovered = null
 
-    const config = { ...baseConfig, id: container.value.id }
+    const config = {
+      ...baseConfig,
+      id: container.value.id,
+      window: {
+        ...baseConfig.window,
+        ...(options.annotations && { forceDrawAnnotations: true, highlightAllAnnotations: true })
+      }
+    }
     instance.reactRoot = Mirador.viewer(config, { plugins: [...miradorImageToolsPlugin] })
     instance.miradorStore = instance.reactRoot.store
     watchErrors()
     watchShownCanvas()
+    if (options.annotations) watchHoveredAnnotation()
     const fillColor = getComputedStyle(document.documentElement)
       .getPropertyValue('--fill-color')
       .trim()
@@ -169,6 +186,34 @@ export default function useMirador(container) {
       const window = instance.miradorStore.getState().windows?.[_windowId]
       if (window?.canvasId === shownCanvas.value?.canvasId && window?.manifestId === shownCanvas.value?.manifestId) return
       shownCanvas.value = window?.canvasId ? { manifestId: window.manifestId, canvasId: window.canvasId } : null
+    })
+  }
+
+  // Text of an annotation of the store: chars of its resource (Presentation 2) or value of its body (3),
+  // read as HTML without running it
+  function annotationText(state, annotationId) {
+    for (const lists of Object.values(state.annotations ?? {})) {
+      for (const { json } of Object.values(lists ?? {})) {
+        const annotation = [...(json?.resources ?? []), ...(json?.items ?? [])]
+          .find(item => (item['@id'] ?? item.id) === annotationId)
+        if (!annotation) continue
+        const html = [annotation.resource ?? annotation.body].flat()
+          .map(content => content?.chars ?? content?.value ?? '').join(' ')
+        return new DOMParser().parseFromString(html, 'text/html').body.textContent.replace(/\s+/g, ' ').trim()
+      }
+    }
+    return ''
+  }
+
+  function watchHoveredAnnotation() {
+    hoveredAnnotationText.value = ''
+    let hoveredId = null
+    unsubscribeHovered = instance.miradorStore.subscribe(() => {
+      const state = instance.miradorStore.getState()
+      const id = state.windows?.[_windowId]?.hoveredAnnotationIds?.[0] ?? null
+      if (id === hoveredId) return
+      hoveredId = id
+      hoveredAnnotationText.value = id ? annotationText(state, id) : ''
     })
   }
 
@@ -369,6 +414,8 @@ export default function useMirador(container) {
     }
     unsubscribeCanvas?.()
     unsubscribeCanvas = null
+    unsubscribeHovered?.()
+    unsubscribeHovered = null
     if (instance.reactRoot) {
       instance.reactRoot.unmount()
       instance.reactRoot = null
