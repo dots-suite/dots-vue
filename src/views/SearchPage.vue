@@ -93,7 +93,10 @@
               @select="selectToggleValue"
             />
           </div>
-          <div class="active-filters-and-sliders">
+          <div
+            v-if="hasFilters"
+            class="active-filters-and-sliders"
+          >
             <ActiveSearchFilters
               :facets="activeFacetTags"
               :facets-config="tagFacetsConfig"
@@ -808,6 +811,17 @@ export default {
       })
     })
 
+    // "Filtres" button, active filters and their reset: with a facet in the panel, or a filter it would not show
+    // (a former search's); the toggle's selection alone shows in the toggle
+    const hasFilters = computed(() =>
+      panelFacets.value.length > 0 ||
+      Object.keys(search.ranges.value || {}).length > 0 ||
+      activeFacetTags.value.some(tag => tag.facetType !== toggleFacet.value?.key)
+    )
+    watch(hasFilters, shown => {
+      if (!shown) sidebarOpen.value = false
+    })
+
     function removeActiveFacet(tag) {
       facetKeysOf(tag.facetType, tag.raw).forEach(facetKey => search.removeFacet({
         facetType: tag.facetType,
@@ -1260,6 +1274,7 @@ export default {
       activeFacetTags,
       toggleFacet,
       tagFacetsConfig,
+      hasFilters,
       selectToggleValue,
       searchPlaceholder,
       removeActiveFacet,
