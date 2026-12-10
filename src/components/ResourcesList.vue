@@ -421,7 +421,7 @@
                   >
                     <p class="row-preview">
                       <span
-                        v-clamp-text="item.preview"
+                        v-clamp-text="{ text: item.preview, patterns: item.previewPatterns }"
                         class="row-preview-text"
                       />
                     </p>
@@ -586,6 +586,7 @@ import { useTable } from '@/composables/useTable.js'
 
 import DirectionalChevron from '@/assets/images/DirectionalChevron.vue'
 import SortIcon from '@/assets/images/SortIcon.vue'
+import { highlightRanges, patternMatcher } from '@/composables/search-highlight'
 import Pagination from '@/components/Pagination.vue'
 
 // Neutral wording when neither the configuration nor the caller names the
@@ -593,18 +594,40 @@ import Pagination from '@/components/Pagination.vue'
 const DEFAULT_COUNT_LABELS = { singular: 'result', plural: 'results' }
 
 
+// The text in the element, the spans found by the matchers in <mark>, never read as HTML
+const writeMarked = (el, text, matchers) => {
+  const ranges = highlightRanges(text, matchers)
+  if (!ranges.length) {
+    el.textContent = text
+    return
+  }
+  const pieces = []
+  let offset = 0
+  ranges.forEach(({ start, end }) => {
+    if (start > offset) pieces.push(document.createTextNode(text.slice(offset, start)))
+    const mark = document.createElement('mark')
+    mark.textContent = text.slice(start, end)
+    pieces.push(mark)
+    offset = end
+  })
+  if (offset < text.length) pieces.push(document.createTextNode(text.slice(offset)))
+  el.replaceChildren(...pieces)
+}
+
 export default {
 name: 'ResourcesList',
   directives: {
-    // Writes the text, cut at the last word that fits within the max-height
-    // with the ●●● after it; cut again on resize
+    // Writes the text ({ text, patterns }), cut at the last word that fits within the max-height
+    // with the ●●● after it, its search patterns (search-highlight.js) marked; cut again on resize
     clampText: {
       mounted (el, { value }) {
-        el._clampText = (value || '').trim()
+        el._clampText = (value?.text || '').trim()
+        el._clampPatterns = JSON.stringify(value?.patterns || [])
+        el._clampMatchers = (value?.patterns || []).map(patternMatcher).filter(Boolean)
         el._clampFit = () => {
           const words = el._clampText.split(/\s+/)
           el.textContent = el._clampText
-          if (el.scrollHeight <= el.clientHeight + 1) return
+          if (el.scrollHeight <= el.clientHeight + 1) return writeMarked(el, el._clampText, el._clampMatchers)
           let lo = 0
           let hi = words.length - 1
           while (lo < hi) {
@@ -613,7 +636,7 @@ name: 'ResourcesList',
             if (el.scrollHeight <= el.clientHeight + 1) lo = mid
             else hi = mid - 1
           }
-          el.textContent = words.slice(0, lo).join(' ')
+          writeMarked(el, words.slice(0, lo).join(' '), el._clampMatchers)
         }
         let width = 0
         el._clampObserver = new ResizeObserver(([entry]) => {
@@ -624,8 +647,12 @@ name: 'ResourcesList',
         el._clampObserver.observe(el)
       },
       updated (el, { value }) {
-        if ((value || '').trim() === el._clampText) return
-        el._clampText = (value || '').trim()
+        const text = (value?.text || '').trim()
+        const patterns = JSON.stringify(value?.patterns || [])
+        if (text === el._clampText && patterns === el._clampPatterns) return
+        el._clampText = text
+        el._clampPatterns = patterns
+        el._clampMatchers = (value?.patterns || []).map(patternMatcher).filter(Boolean)
         el._clampFit()
       },
       unmounted (el) {
@@ -1343,6 +1370,11 @@ name: 'ResourcesList',
   display: block;
   max-height: 2.8em; /* two lines */
   overflow: hidden;
+}
+/* The term searched, as in the full-text fragments */
+.list-mode .cell .row-preview-text :deep(mark) {
+  background-color: #ffe066;
+  color: inherit;
 }
 /* ●●● as between the full-text fragments, right after the text */
 .list-mode .cell .row-preview-text::after {

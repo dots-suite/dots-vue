@@ -491,6 +491,23 @@ export default {
     // nor leading numbering
     const foldedStart = (text) => fold(text).replace(/^[^\p{L}]+/u, '').replace(/\s+/g, ' ').trim()
 
+    // Start of the content as a preview, after the title when the content does not start with it
+    // (the indexing removes a title followed by a word: "et Fortho, …" for Fertho)
+    const previewOf = (fragment) => {
+      const content = fragment.highlight?.content?.[0] || ''
+      const title = fragment.title?.trim()
+      return title && !foldedStart(content).startsWith(foldedStart(title)) ? `${title} ${content}` : content
+    }
+
+    // Notice search: the title the term starts, else its other form that it starts (matchedForm),
+    // without leading numbering ("3. FORTIA" -> FORTIA)
+    const foundNamesOf = (fragment, matchedForm) => {
+      const term = foldedStart(searchedTerm ?? search.term.value)
+      if (!term || isFulltextSearch.value) return []
+      const name = foldedStart(fragment.title).startsWith(term) ? fragment.title : matchedForm
+      return name ? [name.replace(/^[^\p{L}]+/u, '')] : []
+    }
+
     // Notice search: the other form of the title (dublinCore alternative) that the term starts,
     // when the title itself does not ("Forestus" for FORESTA)
     const matchedFormOf = (fragment) => {
@@ -533,9 +550,10 @@ export default {
         ? { title: parentTitle, url: router.resolve({ ...route, hash: '' }) }
         : null
 
+      const matchedForm = matchedFormOf(fragment)
       return {
         ...fragment,
-        matchedForm: matchedFormOf(fragment),
+        matchedForm,
         identifier: `${fragment.resource_id}::${fragment.passage_id}`,
         projectIdentifier: pathIds[0],
         dublincore: { title: fragment.title, ...(fragment.metadata?.dublincore || {}) },
@@ -545,7 +563,9 @@ export default {
         subCollection: subCollection?.label || '',
         highlights: withSnippets ? fragment.highlight?.content || [] : [],
         // Without snippets, the start of the content (the API's no_match_size)
-        preview: withSnippets ? '' : fragment.highlight?.content?.[0] || '',
+        preview: withSnippets ? '' : previewOf(fragment),
+        // The title or form the notice search found, marked in the preview
+        previewPatterns: withSnippets ? [] : foundNamesOf(fragment, matchedForm).map(value => ({ type: 'phrase', value })),
         parentPassage,
         passageUrl: route ? router.resolve(route) : null
       }
