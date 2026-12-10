@@ -48,6 +48,22 @@ const getLabel = label => {
   return Object.values(label).flat()[0] ?? ''
 }
 
+// The manifest with only these canvases, in its order, whatever the version; without its ranges
+// (structures) and start canvas, which may name the others
+export function withCanvases (manifest, canvasIds) {
+  const ids = new Set(canvasIds)
+  const kept = { ...manifest }
+  delete kept.structures
+  delete kept.start
+  if (Array.isArray(manifest?.items)) return { ...kept, items: manifest.items.filter(canvas => ids.has(canvas.id)) }
+  const [sequence, ...others] = manifest?.sequences ?? []
+  if (!sequence) return manifest
+  const canvases = (sequence.canvases ?? []).filter(canvas => ids.has(canvas['@id']))
+  const keptSequence = { ...sequence, canvases }
+  delete keptSequence.startCanvas
+  return { ...kept, sequences: [keptSequence, ...others] }
+}
+
 // [{ id, imageId, serviceId, width, height, label }] for each canvas, whatever the version;
 // width and height are the image's own, else the canvas's
 export function getCanvases (manifest) {

@@ -557,7 +557,7 @@ import {
   MERGED_CONTEXT_SIZE,
   readingEntriesOf
 } from '@/composables/merged-resources'
-import { fetchManifest, findFacsimile, getCanvases, getManifestId, getManifestUrls } from '@/composables/iiif-manifest'
+import { fetchManifest, findFacsimile, getCanvases, getManifestId, getManifestUrls, withCanvases } from '@/composables/iiif-manifest'
 
 import {
   computed,
@@ -1938,6 +1938,20 @@ export default {
       return getCanvases(entry.data)[0]?.id
     }
 
+    // facsimileCanvases "text": Mirador browses only the canvases of the text shown, its manifests reduced to them
+    // (a manifest the text cites nothing of is given whole)
+    const isTextCanvasesOnly = computed(() => collConfig.value?.facsimileCanvases === 'text')
+    const viewerManifests = (loaded) => {
+      if (!isTextCanvasesOnly.value) return loaded.map(({ data }) => data)
+      const textIds = textFacsimiles.value
+        .map(({ image, manifestUrl }) => findFacsimile(loaded, image, manifestUrl)?.canvasId)
+        .filter(Boolean)
+      return loaded.map(({ data }) => {
+        const canvasIds = getCanvases(data).map(({ id }) => id).filter((id) => textIds.includes(id))
+        return canvasIds.length ? withCanvases(data, canvasIds) : data
+      })
+    }
+
     // Opens the first manifest of the text that loaded, on the first canvas the text cites in it
     let openedCanvasId = null
     const showManifests = (loaded) => {
@@ -1954,7 +1968,7 @@ export default {
       manifestStatus.value = settledStatus()
 
       if (miradorInstance.miradorStore) {
-        miradorInstance.receiveManifests(loaded.map((item) => item.data))
+        miradorInstance.receiveManifests(viewerManifests(loaded), { isReplaced: isTextCanvasesOnly.value })
         miradorInstance.loadManifest(entry.data, canvasId)
       }
     }

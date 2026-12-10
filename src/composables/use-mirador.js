@@ -322,13 +322,14 @@ export default function useMirador(container) {
   }
 
   // Manifests already fetched: Mirador does not request those it holds
-  function receiveManifests(manifests) {
+  // isReplaced: a manifest already held is given again (one reduced to the canvases of another text)
+  function receiveManifests(manifests, { isReplaced = false } = {}) {
     const held = instance.miradorStore?.getState().manifests ?? {}
 
     for (const manifest of manifests) {
       const manifestId = getManifestId(manifest)
 
-      if (!held[manifestId]?.json) {
+      if (isReplaced || !held[manifestId]?.json) {
         dispatchAction(Mirador.actions.receiveManifest(manifestId, withSeeAlsoObjects(manifest)))
       }
     }
