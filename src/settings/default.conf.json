@@ -134,6 +134,20 @@
       "target": "resource",
       "defaultSort": "dublinCore.title",
       "displayResultsByDefault": true,
+      "countLabel": {
+        "singular": "result",
+        "plural": "results"
+      },
+      "childrenCountLabel": {
+        "singular": "passage",
+        "plural": "passages"
+      },
+      "columns": [
+        {
+          "key": "dublinCore.title",
+          "label": "Title"
+        }
+      ],
       "searchType": {
         "default": "fulltext",
         "options": {
@@ -148,21 +162,7 @@
             "minTermLength": 3
           }
         }
-      },
-      "countLabel": {
-        "singular": "result",
-        "plural": "results"
-      },
-      "childrenCountLabel": {
-        "singular": "passage",
-        "plural": "passages"
-      },
-      "columns": [
-        {
-          "key": "dublinCore.title",
-          "label": "Title"
-        }
-      ]
+      }
     }
   }
 }
