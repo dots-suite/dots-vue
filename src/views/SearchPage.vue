@@ -196,7 +196,8 @@ import { getDefaultSearchType, getInvalidQueryMessage, getPassageRoute, getSearc
 import ResourcesList from '@/components/ResourcesList.vue'
 import SearchFacets from '@/components/SearchFacets.vue'
 import ActiveSearchFilters from '@/components/ActiveSearchFilters.vue'
-import { resourceLabelOf } from '@/composables/merged-resources'
+import { mergedResourceIds, resourceLabelOf } from '@/composables/merged-resources'
+import { facetIdOf, isFacetValueSelected } from '@/composables/facet-keys'
 import { fold } from '@/composables/search-highlight'
 
 // Facets that do not come from the metadata: resources narrows the perimeter like collections
@@ -256,6 +257,31 @@ export default {
     const appConfig = computed(() => props.applicationConfig)
     const collConfig = computed(() => props.collectionConfig)
     const currCollection = computed(() => props.currentCollection)
+
+    // The merged resources of the collection (mergedResources) as one value of the resources facet,
+    // the collection's title; selected, it selects all of them ("id###label" keys of the API)
+    const mergedWork = computed(() => {
+      const ids = mergedResourceIds(collConfig.value)
+      if (!ids.length) return null
+      const id = collConfig.value.collectionId
+      const title = currCollection.value?.identifier === id ? currCollection.value.title : id
+      return { id, title, key: `${id}###${title}`, ids, keys: ids.map(r => `${r}###${resourceLabelOf(collConfig.value, r, r)}`) }
+    })
+
+    // The selected keys a facet key stands for: the merged resources for the merged work's
+    const facetKeysOf = (facetType, facetKey) =>
+      facetType === 'resources' && facetKey === mergedWork.value?.key ? mergedWork.value.keys : [facetKey]
+
+    // Values of the resources facet: the merged resources summed in one value, the others by their label
+    const resourceFacetValues = (values) => {
+      const work = mergedWork.value
+      const own = values.filter(value => !work?.ids.includes(value.id))
+        .map(value => ({ ...value, label: resourceLabelOf(collConfig.value, value.id, value.label) }))
+      const merged = values.filter(value => work?.ids.includes(value.id))
+      if (!merged.length) return own
+      const count = merged.reduce((sum, value) => sum + (value.count || 0), 0)
+      return [{ id: work.id, label: work.title, count, facet_key: work.key }, ...own]
+    }
     // Short name, as the navbar and its search banner give it
     const searchCollectionName = computed(() =>
       collConfig.value?.homePageSettings?.appNavBar?.collectionShortTitle || currCollection.value?.title || collectionId.value
@@ -443,9 +469,7 @@ export default {
           result.push({
             key: id,
             label: config?.label || DEFAULT_FACET_LABELS[id] || id,
-            values: id === 'resources'
-              ? values.map(value => ({ ...value, label: resourceLabelOf(collConfig.value, value.id, value.label) }))
-              : values,
+            values: id === 'resources' ? resourceFacetValues(values) : values,
             sort: config?.sort,
             order:
               config?.order ?? DEFAULT_FACET_ORDERS[id] ?? FIRST_TERMS_FACET_ORDER + result.length
@@ -709,7 +733,11 @@ export default {
       const selected = search.facets.value?.selected || {}
 
       return Object.entries(selected).flatMap(([facetType, values]) => {
-        return values.map(v => {
+        const work = mergedWork.value
+        const isWorkSelected = facetType === 'resources' && work && work.keys.every(key => isFacetValueSelected({ facet_key: key }, values))
+        const workIds = isWorkSelected ? work.ids : []
+        const workTag = isWorkSelected ? [{ facetType, id: work.id, label: work.title, raw: work.key }] : []
+        return workTag.concat(values.filter(v => !workIds.includes(facetIdOf(v))).map(v => {
           const [id, label] = v.split('###')
 
           return {
@@ -718,15 +746,15 @@ export default {
             label: facetType === 'resources' ? resourceLabelOf(collConfig.value, id, label || id) : label || id,
             raw: v
           }
-        })
+        }))
       })
     })
 
     function removeActiveFacet(tag) {
-      search.removeFacet({
+      facetKeysOf(tag.facetType, tag.raw).forEach(facetKey => search.removeFacet({
         facetType: tag.facetType,
-        facetKey: tag.raw
-      })
+        facetKey
+      }))
       applyFilters()
     }
 
@@ -757,16 +785,11 @@ export default {
 
     function onToggleFacet({ facetType, facetKey }) {
       const selected = search.facets.value.selected?.[facetType] || []
-      if (selected.includes(facetKey)) {
-        search.removeFacet({
-          facetType,
-          facetKey
-        })
+      const keys = facetKeysOf(facetType, facetKey)
+      if (keys.every(key => isFacetValueSelected({ facet_key: key }, selected))) {
+        keys.forEach(key => search.removeFacet({ facetType, facetKey: key }))
       } else {
-        search.setFacet({
-          facetType,
-          value: facetKey
-        })
+        keys.forEach(value => search.setFacet({ facetType, value }))
       }
       applyFilters()
     }
