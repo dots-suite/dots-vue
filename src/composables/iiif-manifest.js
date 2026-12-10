@@ -87,6 +87,13 @@ export function getCanvasImageUrl (canvas, width) {
 // /{region}/{size}/{rotation}/{quality}.{format} of a IIIF Image API URL
 const IMAGE_REQUEST = /\/(full|square|pct:[\d.,]+|\d+,\d+,\d+,\d+)\/[^/]+\/!?[\d.]+\/(default|native|color|gray|grey|bitonal)\.\w+$/
 
+// An image of a IIIF server: "iiif" in its URL, a request of the Image API (/full/max/0/default.jpg)
+// or an image service's info.json, e.g. https://media.e-codices.ch/iip/…/bcj-0018_005.jp2/full/full/0/default.jpg
+export const isIiifImageUrl = url => {
+  const path = String(url ?? '').split(/[?#]/)[0]
+  return /iiif/i.test(path) || IMAGE_REQUEST.test(path) || /\/info\.json$/.test(path)
+}
+
 // Compares the images without their request parameters: the same image is
 // .../f1/full/full/0/default.jpg in a document and .../native.jpg in a manifest.
 const imageIdentifier = url => url?.replace(IMAGE_REQUEST, '').replace(/\/$/, '')

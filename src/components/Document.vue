@@ -62,7 +62,7 @@
 import {computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch} from 'vue'
 import { highlightRanges, patternMatcher } from '@/composables/search-highlight'
 import { loadDocumentBaseCss, removeDocumentBaseCss } from '@/composables/useDocumentBaseCss'
-import { findFacsimile } from '@/composables/iiif-manifest'
+import { findFacsimile, isIiifImageUrl } from '@/composables/iiif-manifest'
 import { getCoverDataFromApi, getDocumentFromApi } from '@/api/document'
 import { useRoute } from 'vue-router'
 import TOC from '@/components/TOC.vue'
@@ -184,10 +184,15 @@ export default {
         `manifest-id="${manifestId}" canvas-id="${canvasId}" canvas-num="${canvasNum}" first-canvas-id="${firstCanvasId}"`
       const noFacsimile = { manifestId: '', canvasId: '', canvasNum: 1, firstCanvasId: '' }
 
+      // Default facsimile links: hteiml page links to a IIIF image (isIiifImageUrl) or naming their manifest
+      const iiifPageLinks = () => Array.from(tmpDom.querySelectorAll('a.pb[href]'))
+        .filter((link) => link.hasAttribute('data-manifest') || isIiifImageUrl(link.getAttribute('href')))
       const facsimileSelector = Array.isArray(renderer.value.facsimiles)
         ? renderer.value.facsimiles.map(({ selector }) => selector).join(', ')
-        : 'a.pb[href*="iiif"], .lg figure'
-      hasFacsimiles = mediaType.value === 'tei' || (facsimileSelector.length > 0 && tmpDom.querySelector(facsimileSelector) !== null)
+        : '.lg figure'
+      hasFacsimiles = mediaType.value === 'tei' ||
+        (facsimileSelector.length > 0 && tmpDom.querySelector(facsimileSelector) !== null) ||
+        (!Array.isArray(renderer.value.facsimiles) && iiifPageLinks().length > 0)
       builtManifestsKey = manifestsKey()
       isDocumentBuilt = true
 
@@ -227,7 +232,7 @@ export default {
         }
       } else if (mediaType.value === 'html') {
         // Default handling, without renderer.facsimiles: hteiml page links and line group figures
-        toPageBreaks(Array.from(tmpDom.querySelectorAll('a.pb[href*="iiif"]')), (current) => current.href)
+        toPageBreaks(iiifPageLinks(), (current) => current.href)
         toPageBreaks(Array.from(tmpDom.querySelectorAll('.lg figure')), (current) => current.querySelector('a img')?.src)
       }
 
@@ -262,7 +267,7 @@ export default {
         }
 
         // Get all <pb> elements (page breaks)
-        const pbElements = Array.from(xmlDoc.querySelectorAll('pb[facs]')).filter(el => el.getAttribute('facs').includes('iiif'))
+        const pbElements = Array.from(xmlDoc.querySelectorAll('pb[facs]')).filter(el => isIiifImageUrl(el.getAttribute('facs')))
 
         for (let i = 0; i < pbElements.length; i++) {
           const previous = pbElements[i - 1]
