@@ -28,6 +28,7 @@
       },
       "listSection": {
         "displayMode": "toc",
+        "searchTitleText": "Search the collection",
         "cardCollectionPerPage": 3,
         "logo": "DotsLogo.vue",
         "browseButtonText": "Browse the collection",

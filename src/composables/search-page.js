@@ -30,6 +30,11 @@ export function getSearchRoute (collectionIds) {
   return null
 }
 
+// Collection home showing the search form instead of its list (homePageSettings.listSection.displayMode
+// "search"): the navbar's magnifier is left out there
+export const isSearchHomeOf = (collectionConfig) =>
+  collectionConfig?.homePageSettings?.listSection?.displayMode === 'search'
+
 // Settings of a search type (searchConfig.searchType.options.<type>), with
 // the defaults of the settings when a collection has none
 const DEFAULT_SEARCH_TYPE_OPTION = { labels: {}, prefix: false, minTermLength: 3 }

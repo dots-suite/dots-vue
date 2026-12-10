@@ -1,7 +1,7 @@
 <template>
   <div
     class="navbar-search"
-    :class="{ 'has-error': invalidQueryMessage }"
+    :class="{ 'has-error': invalidQueryMessage, 'is-embedded': isEmbedded }"
     @click.stop
     @keydown.esc="$emit('close')"
   >
@@ -115,6 +115,12 @@ export default {
     isDocProjectIdIncluded: {
       type: Boolean,
       default: false
+    },
+    // In a page (collection home, listSection.displayMode "search") rather than under the navbar:
+    // in the flow, not focused on arrival
+    isEmbedded: {
+      type: Boolean,
+      default: false
     }
   },
 
@@ -195,7 +201,9 @@ export default {
       emit('close')
     }
 
-    onMounted(() => inputEl.value?.focus())
+    onMounted(() => {
+      if (!props.isEmbedded) inputEl.value?.focus()
+    })
 
     return {
       searchTypeOptions,
@@ -563,6 +571,20 @@ export default {
   .input.input-error,
   .input.input-error:focus {
     padding-right: 30px;
+  }
+}
+/* In a page: the bar alone, in the flow, over the width it is given */
+.navbar-search.is-embedded,
+.navbar-search.is-embedded.has-error {
+  position: static;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background-color: transparent;
+}
+@media screen and (max-width: 1024px) {
+  .navbar-search.is-embedded.has-error {
+    padding-bottom: 26px;
   }
 }
 </style>

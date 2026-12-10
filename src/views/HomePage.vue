@@ -33,8 +33,31 @@
         >{{ appError.url || '' }} {{ appError.message }}</pre>
       </div>
       <div v-else>
+        <!-- SEARCH FORM instead of the list (conf: homePageSettings.listSection.displayMode = 'search') -->
+        <div
+          v-if="isSearchHome"
+          class="collection-toc-area expanded home-search"
+        >
+          <!-- Titled as the collection's tree ("Parcourir…"), without its toggle -->
+          <div
+            v-if="searchTitleText"
+            class="collection-toc-area-header"
+          >
+            <h2 class="home-search-title">
+              {{ searchTitleText }}
+            </h2>
+          </div>
+          <NavbarSearch
+            is-embedded
+            :search-route="searchRoute"
+            :collection-name="searchCollectionName"
+            :search-config="collConfig?.searchConfig || {}"
+            :collections-conf="appConfig?.collectionsConf || []"
+            :is-doc-project-id-included="isDocProjectIdInc"
+          />
+        </div>
         <CollectionTOC
-          v-if="displayOpt !== 'list' && displayOpt !== 'mixed'"
+          v-else-if="displayOpt !== 'list' && displayOpt !== 'mixed'"
           :is-doc-project-id-included="isDocProjectIdInc"
           :display-option="displayOpt"
           :current-collection="currCollection"
@@ -85,6 +108,8 @@ import CollectionTOC from '@/components/CollectionTOC.vue'
 import { getSimpleObject } from '@/composables/utils.js'
 import CollectionCardWithToc from '@/components/CollectionCardWithToc.vue'
 import CollectionHeader from '@/components/CollectionHeader.vue'
+import NavbarSearch from '@/components/NavbarSearch.vue'
+import { getSearchRoute, isSearchHomeOf } from '@/composables/search-page'
 import store from '@/store'
 
 const collator = new Intl.Collator('fr', {
@@ -94,7 +119,7 @@ const collator = new Intl.Collator('fr', {
 
 export default {
   name: 'HomePage',
-  components: { CollectionHeader, CollectionCardWithToc, ResourcesList, CollectionTOC },
+  components: { CollectionHeader, CollectionCardWithToc, ResourcesList, CollectionTOC, NavbarSearch },
   props: {
     isDocProjectIdIncluded: {
       type: Boolean,
@@ -182,6 +207,14 @@ export default {
 
 
     const displayOpt = ref(props.collectionConfig?.homePageSettings?.listSection?.displayMode)
+
+    // The search form instead of the list, when the collection has a search page
+    const searchRoute = computed(() => getSearchRoute([collectionId.value, collConfig.value?.collectionId]))
+    const isSearchHome = computed(() => isSearchHomeOf(collConfig.value) && !!searchRoute.value)
+    const searchTitleText = computed(() => collConfig.value?.homePageSettings?.listSection?.searchTitleText)
+    const searchCollectionName = computed(() =>
+      collConfig.value?.homePageSettings?.appNavBar?.collectionShortTitle || currCollection.value?.title || collectionId.value
+    )
 
     const expandedById = ref([])
 
@@ -410,6 +443,10 @@ export default {
     })
 
     return {
+      searchRoute,
+      searchTitleText,
+      isSearchHome,
+      searchCollectionName,
       isDev,
       reload,
       appConfig,
@@ -433,6 +470,40 @@ export default {
 }
 </script>
 <style scoped>
+/* Search form instead of the list: under a title as the tree's header ("Parcourir…") */
+.document-list.search-mode {
+  margin-top: 20px;
+}
+.home-search {
+  margin-top: 0;
+}
+.home-search-title {
+  margin: 0;
+  font-family: var(--font-primary), sans-serif;
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--fill-color);
+}
+.home-search .collection-toc-area-header {
+  border-radius: 6px 6px 0 0;
+}
+.home-search :deep(.navbar-search) {
+  padding: 20px;
+  background-color: var(--default-bg-color);
+  border-radius: 0 0 6px 6px;
+}
+@media screen and (max-width: 640px) {
+  .home-search .collection-toc-area-header {
+    padding: 20px 15px;
+  }
+  .home-search-title {
+    font-size: 18px;
+  }
+  .home-search :deep(.navbar-search) {
+    padding: 15px;
+  }
+}
 .collection-wrapper {
   width: 100%;
 }

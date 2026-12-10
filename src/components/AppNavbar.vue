@@ -60,7 +60,7 @@
       </div>
       <!-- Outside .level-right so it stays in the bar on mobile, next to the burger -->
       <button
-        v-if="searchRoute"
+        v-if="searchRoute && !isSearchHome"
         type="button"
         class="search-link"
         title="Rechercher"
@@ -122,7 +122,7 @@ import BurgerButton from './Burger.vue'
 import NavbarSearch from './NavbarSearch.vue'
 import { useRoute } from 'vue-router'
 import defaultLogo from '@/assets/images/logo_dots_circle.svg'
-import { getSearchRoute } from '@/composables/search-page'
+import { getSearchRoute, isSearchHomeOf } from '@/composables/search-page'
 
 export default {
   name: 'AppNavbar',
@@ -215,6 +215,8 @@ export default {
     // The search page has its own bar: there the magnifier stays active and
     // leaves it, back to the collection home
     const route = useRoute()
+    // The collection home showing the search form itself: no magnifier there
+    const isSearchHome = computed(() => route.name === 'Home' && isSearchHomeOf(props.collectionConfig))
     const isSearchPage = computed(() =>
       route.name === 'CustomPage' && route.params.customPage?.toLowerCase() === 'search'
     )
@@ -428,6 +430,7 @@ export default {
       searchRoute,
       searchConfig,
       isSearchPage,
+      isSearchHome,
       isSearchOpened,
       toggleSearch,
       searchCollectionName
