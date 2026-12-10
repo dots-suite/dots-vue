@@ -238,11 +238,12 @@
                         :key="hit.passageId"
                       >
                         <router-link
+                          v-if="hitBreadcrumbParts(hit, item).length"
                           :to="hit.passageUrl"
                           class="hit-breadcrumb"
                         >
                           <template
-                            v-for="(part, i) in buildBreadcrumbParts(hit)"
+                            v-for="(part, i) in hitBreadcrumbParts(hit, item)"
                             :key="i"
                           >
                             <span
@@ -333,12 +334,12 @@
                     <ul class="hits-list">
                       <li>
                         <router-link
-                          v-if="item.passageUrl"
+                          v-if="item.passageUrl && hitBreadcrumbParts(item, item).length"
                           :to="item.passageUrl"
                           class="hit-breadcrumb"
                         >
                           <template
-                            v-for="(part, i) in buildBreadcrumbParts(item)"
+                            v-for="(part, i) in hitBreadcrumbParts(item, item)"
                             :key="i"
                           >
                             <span
@@ -456,12 +457,12 @@
                           :key="hit.passageId"
                         >
                           <router-link
-                            v-if="hit.passageUrl"
+                            v-if="hit.passageUrl && hitBreadcrumbParts(hit, item).length"
                             :to="hit.passageUrl"
                             class="hit-breadcrumb"
                           >
                             <template
-                              v-for="(part, i) in buildBreadcrumbParts(hit)"
+                              v-for="(part, i) in hitBreadcrumbParts(hit, item)"
                               :key="i"
                             >
                               <span
@@ -1028,6 +1029,13 @@ name: 'ResourcesList',
       return parts.filter(Boolean)
     }
 
+    // The only passage of a row has no breadcrumb when it would just repeat the title of the row
+    const hitBreadcrumbParts = (hit, row) => {
+      const parts = buildBreadcrumbParts(hit)
+      const isOnlyPassage = (row.hits?.length ?? 1) <= 1
+      return isOnlyPassage && parts.length === 1 && parts[0] === getLabel(row) ? [] : parts
+    }
+
     // With previews, a click on the row unfolds the preview
     const onNoticeRowClick = (item, event) => {
       if (props.hasPreviews && hasRowDetail(item)) {
@@ -1125,7 +1133,7 @@ name: 'ResourcesList',
       paginated,
       resultsSummaryText,
       toggleSort,
-      buildBreadcrumbParts,
+      hitBreadcrumbParts,
       getTableHref,
       goToPageTable,
       goToPassage,
@@ -1451,6 +1459,10 @@ name: 'ResourcesList',
   padding-left: 1rem;
   list-style-type: none;
 }
+/* Without breadcrumb: the text alone, centred in the grey container */
+.list-mode .cell .hits-list > li > ul:first-child {
+  margin-top: 0;
+}
 
 .list-mode .cell .hits-list > li > ul > li {
   /* inline: the fragments follow each other in the flow, separated by ●●● */
@@ -1648,6 +1660,11 @@ name: 'ResourcesList',
   justify-content: center;
   width: 24px;
   height: 24px;
+  /* Hit area grown to the height of the row, without moving the drawing nor the layout:
+     the padding is given back by the negative margin; even sides keep the cross centred */
+  box-sizing: content-box;
+  padding: 16px 12px;
+  margin: -16px -12px;
   text-decoration: none !important;
   border-bottom: none !important;
 }
