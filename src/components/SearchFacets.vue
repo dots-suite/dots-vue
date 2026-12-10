@@ -198,6 +198,7 @@
 import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import TemporalFacetSlider from './TemporalFacetSlider.vue'
 import ActiveSearchFilters from './ActiveSearchFilters.vue'
+import { isFacetValueSelected } from '@/composables/facet-keys'
 
 const props = defineProps({
 
@@ -598,7 +599,7 @@ function hasFacetCandidates(facet) {
 
     return (facet.values ?? []).some(v =>
         (v.count ?? 0) > 0 &&
-        !selectedKeys.includes(v.facet_key ?? v.value ?? v.id)
+        !isFacetValueSelected(v, selectedKeys)
     )
 }
 
@@ -654,13 +655,12 @@ function filteredFacetValues(facetId, values) {
     const selectedKeys = selectedFacetKeys(facetId)
 
     let available = values.filter(v => {
-      const key = v.facet_key ?? v.value ?? v.id
       const matchesTerm =
           !term ||
           (v.label || v.value || '').toLowerCase().includes(term)
       const hasCount = (v.count ?? 0) > 0
       return (
-          !selectedKeys.includes(key) &&
+          !isFacetValueSelected(v, selectedKeys) &&
           (hasCount || (term && matchesTerm))
       )
     })

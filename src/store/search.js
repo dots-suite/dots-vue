@@ -1,3 +1,5 @@
+import { facetIdOf } from '@/composables/facet-keys'
+
 const MAX_PAGE_SIZE = 200
 const PAGE_SIZE = Math.min(
   Math.max(Number(import.meta.env.VITE_APP_SEARCH_RESULT_PER_PAGE) || 25, 1),
@@ -219,6 +221,7 @@ export default {
         s.openedFacets.filter(id => id !== facetId)
     },
 
+    // Facet keys "id###label" are one value per id: the API filters on the id
     setFacet(state, { facetType, value }) {
       const s = getProject(state)
       if (!s) return
@@ -227,7 +230,7 @@ export default {
         s.facets.selected[facetType] = []
       }
 
-      if (!s.facets.selected[facetType].includes(value)) {
+      if (!s.facets.selected[facetType].some(v => facetIdOf(v) === facetIdOf(value))) {
         s.facets.selected[facetType].push(value)
         invalidatePagination(s)
       }
@@ -240,7 +243,7 @@ export default {
       const oldLength = s.facets.selected[facetType].length
 
       s.facets.selected[facetType] =
-        s.facets.selected[facetType].filter(v => v !== facetKey)
+        s.facets.selected[facetType].filter(v => facetIdOf(v) !== facetIdOf(facetKey))
 
       if (s.facets.selected[facetType].length === 0) {
         delete s.facets.selected[facetType]
