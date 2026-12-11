@@ -44,11 +44,12 @@ const toggleIdsOf = (conf, collectionConfig, id) => {
   return conf.key === 'resources' && id === collectionConfig?.collectionId && merged.length ? merged : [id]
 }
 
-// Id of the toggle's value selected among `selected` (facets.selected of a search), else of its first value;
-// null without a toggle
-export function getToggleValueId (searchConfig, collectionConfig, selected = {}) {
+// Id of the toggle's value chosen last (chosenId), else selected among `selected` (facets.selected of a search),
+// else of its first value; null without a toggle
+export function getToggleValueId (searchConfig, collectionConfig, selected = {}, chosenId = null) {
   const conf = searchConfig?.facetToggle
   if (!conf?.key || conf.values?.length !== 2) return null
+  if (conf.values.some(v => v.id === chosenId)) return chosenId
   const selectedIds = (selected[conf.key] || []).map(facetIdOf)
   const value = conf.values.find(v => toggleIdsOf(conf, collectionConfig, v.id).some(id => selectedIds.includes(id)))
   return (value || conf.values[0]).id

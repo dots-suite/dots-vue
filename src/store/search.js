@@ -145,7 +145,9 @@ export default {
     activeCollectionId: null,
     byProject: {},
     snapshots: {},
-    snapshotIndex: {}
+    snapshotIndex: {},
+    // Value of the toggle (searchConfig.facetToggle) chosen last in each collection, a search run or not
+    toggleValueIds: {}
   },
 
 
@@ -153,6 +155,10 @@ export default {
     setSearchProject(state, projectId) {
       state.activeProjectId = projectId
       ensureProject(state, projectId)
+    },
+
+    setToggleValueId(state, { collectionId, valueId }) {
+      state.toggleValueIds = { ...state.toggleValueIds, [collectionId]: valueId }
     },
 
     setSearchActiveCollection(state, id) {

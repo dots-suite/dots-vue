@@ -176,10 +176,11 @@ export default {
     const autocompleteId = 'navbar-search-autocomplete'
     const collectionId = computed(() => props.searchRoute?.params?.collId)
     const collectionConfig = computed(() => props.collectionsConf.find(conf => conf.collectionId === collectionId.value))
-    // Value of the toggle (searchConfig.facetToggle): the one of the current search of this collection, else its
-    // first one; sent to the search page with the query
+    // Value of the toggle (searchConfig.facetToggle): the one chosen last in this collection, else the one of its
+    // current search, else its first one; sent to the search page with the query
     const isSameCollection = [activeSearch?.collectionId, activeSearch?.activeCollectionId].includes(collectionId.value)
-    const toggleValueId = ref(getToggleValueId(props.searchConfig, collectionConfig.value, isSameCollection ? activeSearch?.facets?.selected : {}))
+    const toggleValueId = ref(getToggleValueId(props.searchConfig, collectionConfig.value, isSameCollection ? activeSearch?.facets?.selected : {},
+      store.state.search.toggleValueIds[collectionId.value]))
     const toggleFacet = computed(() => {
       const conf = props.searchConfig?.facetToggle
       if (toggleValueId.value == null) return null
@@ -188,6 +189,7 @@ export default {
     })
     const selectToggleValue = (value) => {
       toggleValueId.value = value.id
+      store.commit('search/setToggleValueId', { collectionId: collectionId.value, valueId: value.id })
       inputEl.value?.focus()
     }
     const isNarrow = useMediaQuery(NARROW_SEARCH_BAR_QUERY)

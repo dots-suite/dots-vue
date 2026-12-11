@@ -518,11 +518,13 @@ export default {
         : visibleFacets.value
     )
 
-    // The toggle always filters: with none of its values selected, its first one is. True when selected here
-    function selectToggleDefault() {
+    // The toggle always filters: with none of its values selected, the one of valueId is, else its first one.
+    // True when selected here
+    function selectToggleDefault(valueId = null) {
       const toggle = toggleFacet.value
       if (!toggle || toggle.values.some(value => value.selected)) return false
-      facetKeysOf(toggle.key, facetKeyOf(toggle.values[0])).forEach(value => search.setFacet({ facetType: toggle.key, value }))
+      const value = toggle.values.find(v => v.id === valueId) ?? toggle.values[0]
+      facetKeysOf(toggle.key, facetKeyOf(value)).forEach(key => search.setFacet({ facetType: toggle.key, value: key }))
       return true
     }
 
@@ -1161,10 +1163,15 @@ export default {
       return true
     }
 
-    const isToggleDefaulted = selectToggleDefault()
+    const isToggleDefaulted = selectToggleDefault(store.state.search.toggleValueIds[collectionId.value])
     if (!applyRouteQuery() && (!_hasResults || isToggleDefaulted)) {
       executeSearches()
     }
+
+    // The value selected, kept for the other bars of the collection (navbar, search home)
+    watch(() => toggleFacet.value?.values.find(value => value.selected)?.id, (valueId) => {
+      if (valueId != null && collectionId.value) store.commit('search/setToggleValueId', { collectionId: collectionId.value, valueId })
+    }, { immediate: true })
 
     // Banner search while this page is already open
     watch(() => [route.query.q, route.query.searchType, route.query.facetToggle], applyRouteQuery)
