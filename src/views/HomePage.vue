@@ -1,6 +1,7 @@
 <template>
   <div class="dots-ui collection-wrapper">
     <CollectionHeader
+      ref="collectionHeader"
       :collection-config="collConfig"
       :application-config="appConfig"
       :current-collection="currCollection"
@@ -34,28 +35,38 @@
       </div>
       <div v-else>
         <!-- SEARCH FORM instead of the list (conf: homePageSettings.listSection.displayMode = 'search') -->
-        <div
-          v-if="isSearchHome"
-          class="collection-toc-area expanded home-search"
-        >
-          <!-- Titled as the collection's tree ("Parcourir…"), without its toggle -->
+        <template v-if="isSearchHome">
           <div
-            v-if="searchTitleText"
-            class="collection-toc-area-header"
+            ref="homeSearch"
+            class="collection-toc-area expanded home-search"
+            @focusin="watchHomeSearch"
+            @focusout="releaseHomeSearchRoom"
           >
-            <h2 class="home-search-title">
-              {{ searchTitleText }}
-            </h2>
+            <!-- Titled as the collection's tree ("Parcourir…"), without its toggle -->
+            <div
+              v-if="searchTitleText"
+              class="collection-toc-area-header"
+            >
+              <h2 class="home-search-title">
+                {{ searchTitleText }}
+              </h2>
+            </div>
+            <NavbarSearch
+              is-embedded
+              :search-route="searchRoute"
+              :collection-name="searchCollectionName"
+              :search-config="collConfig?.searchConfig || {}"
+              :collections-conf="appConfig?.collectionsConf || []"
+              :is-doc-project-id-included="isDocProjectIdInc"
+            />
           </div>
-          <NavbarSearch
-            is-embedded
-            :search-route="searchRoute"
-            :collection-name="searchCollectionName"
-            :search-config="collConfig?.searchConfig || {}"
-            :collections-conf="appConfig?.collectionsConf || []"
-            :is-doc-project-id-included="isDocProjectIdInc"
+          <!-- Room under the search home's suggestions, the footer below them -->
+          <div
+            v-if="homeSearchRoom"
+            :style="{ height: `${homeSearchRoom}px` }"
+            aria-hidden="true"
           />
-        </div>
+        </template>
         <CollectionTOC
           v-else-if="displayOpt !== 'list' && displayOpt !== 'mixed'"
           :is-doc-project-id-included="isDocProjectIdInc"
@@ -212,6 +223,30 @@ export default {
     const searchRoute = computed(() => getSearchRoute([collectionId.value, collConfig.value?.collectionId]))
     const isSearchHome = computed(() => isSearchHomeOf(collConfig.value) && !!searchRoute.value)
     const searchTitleText = computed(() => collConfig.value?.homePageSettings?.listSection?.searchTitleText)
+    // The search form focused closes the about text; its suggestions open, a fixed room pushes the footer
+    // down, kept until the focus leaves the form (a suggestion clicked or the term cleared keeps it)
+    const collectionHeader = ref(null)
+    const homeSearch = ref(null)
+    const HOME_SEARCH_ROOM = 500
+    const homeSearchRoom = ref(0)
+    let homeSearchObserver = null
+    const watchHomeSearch = (event) => {
+      if (homeSearch.value?.contains(event.relatedTarget)) return
+      collectionHeader.value?.closeAbout()
+      homeSearchObserver?.disconnect()
+      const update = () => {
+        if (homeSearch.value?.querySelector('.search-autocomplete')) homeSearchRoom.value = HOME_SEARCH_ROOM
+      }
+      homeSearchObserver = new MutationObserver(update)
+      homeSearchObserver.observe(homeSearch.value, { childList: true, subtree: true })
+      update()
+    }
+    const releaseHomeSearchRoom = (event) => {
+      if (homeSearch.value?.contains(event.relatedTarget)) return
+      homeSearchObserver?.disconnect()
+      homeSearchObserver = null
+      homeSearchRoom.value = 0
+    }
     const searchCollectionName = computed(() =>
       collConfig.value?.homePageSettings?.appNavBar?.collectionShortTitle || currCollection.value?.title || collectionId.value
     )
@@ -438,6 +473,7 @@ export default {
     })
 
     onBeforeUnmount(() => {
+      homeSearchObserver?.disconnect()
       currentRunId++
       store.commit('setHomeFilter', null)
     })
@@ -446,6 +482,11 @@ export default {
       searchRoute,
       searchTitleText,
       isSearchHome,
+      homeSearch,
+      homeSearchRoom,
+      collectionHeader,
+      watchHomeSearch,
+      releaseHomeSearchRoom,
       searchCollectionName,
       isDev,
       reload,

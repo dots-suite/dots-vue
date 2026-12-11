@@ -278,6 +278,10 @@ export default {
     const toggleAbout = () => {
       isAboutOpened.value = !isAboutOpened.value
     }
+    // Called by the page (HomePage: its search form focused); opened again by its button only
+    const closeAbout = () => {
+      isAboutOpened.value = false
+    }
 
     const collectionAltTitle = computed(() =>
       collConfig.value.homePageSettings?.pageHeader?.collectionAltTitle
@@ -533,6 +537,7 @@ export default {
 )
 
     return {
+      closeAbout,
       setFiltersRoot,
       appRootUrl,
       normalisedBaseUrl,
