@@ -7,6 +7,17 @@
     >
       <div class = "search-bar-row">
         <div class="tile is-child search-form">
+          <!-- The toggle above the bar, as on the search home -->
+          <div
+            v-if="toggleFacet"
+            class="facet-toggle-row"
+          >
+            <FacetToggle
+              :values="toggleFacet.values"
+              :label="toggleFacet.label"
+              @select="selectToggleValue"
+            />
+          </div>
           <div class="search-bar-row">
             <div
               class="search-input-wrapper"
@@ -82,16 +93,6 @@
               </svg>
               <span class="search-reset-label">Réinitialiser</span>
             </button>
-          </div>
-          <div
-            v-if="toggleFacet"
-            class="facet-toggle-row"
-          >
-            <FacetToggle
-              :values="toggleFacet.values"
-              :label="toggleFacet.label"
-              @select="selectToggleValue"
-            />
           </div>
           <div
             v-if="hasFilters"
@@ -2035,9 +2036,14 @@ input[type="number"]::-webkit-inner-spin-button {
   padding: 22px 24px 24px 1rem;
 }
 
-/* Padding, not margins: they would go through the header, which has none */
-.facet-toggle-row {
-  padding: 12px 0;
+/* Above the bar: the bar's space above it, 12px between them and under the bar */
+.search-form > .facet-toggle-row {
+  margin-top: var(--search-bar-offset);
+  padding: 0 0 12px;
+}
+.search-form > .facet-toggle-row + .search-bar-row {
+  margin-top: 0;
+  padding-bottom: 12px;
 }
 
 .active-filters-and-sliders {
@@ -2613,6 +2619,29 @@ tr.row-details :deep(em),
   .search-form .input.input-error,
   .search-form .input.input-error:focus {
     padding-right: 30px;
+  }
+}
+/* The bar's text at 16px on every screen */
+.search-form .input,
+.search-type-trigger {
+  font-size: 16px;
+}
+/* Narrow screens: 8px on the sides of the search type and of the query, the clear cross 8px from the right */
+@media screen and (max-width: 640px) {
+  .search-type-trigger {
+    padding-left: 8px;
+  }
+  .search-type-label {
+    gap: 8px;
+  }
+  .search-clear {
+    right: 8px;
+  }
+  .search-form .input,
+  .search-form .input.input-error,
+  .search-form .input.input-error:focus {
+    padding-left: 8px;
+    padding-right: 38px;
   }
 }
 </style>

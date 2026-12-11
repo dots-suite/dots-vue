@@ -643,4 +643,33 @@ export default {
     padding-bottom: 26px;
   }
 }
+/* In a page, the toggle above the bar: within reach with the suggestions open */
+.navbar-search.is-embedded .facet-toggle-row,
+.navbar-search.is-embedded.has-error .facet-toggle-row {
+  order: -1;
+  padding-top: 0;
+  padding-bottom: 12px;
+}
+/* In a page, the search type at 16px on every screen, as the search page's */
+.navbar-search.is-embedded .search-type-trigger {
+  font-size: 16px;
+}
+/* Narrow screens: 8px on the sides of the search type and of the query, the clear cross 8px from the right */
+@media screen and (max-width: 640px) {
+  .search-type-trigger {
+    padding-left: 8px;
+  }
+  .search-type-label {
+    gap: 8px;
+  }
+  .search-clear {
+    right: 8px;
+  }
+  .input,
+  .input.input-error,
+  .input.input-error:focus {
+    padding-left: 8px;
+    padding-right: 38px;
+  }
+}
 </style>

@@ -65,4 +65,15 @@ export default {
     cursor: default;
   }
 }
+/* Narrow screens: 30px high, 8px on the sides */
+@media screen and (max-width: 640px) {
+  .facet-toggle {
+    border-radius: 15px;
+  }
+  .facet-toggle-option {
+    padding: 0 8px;
+    line-height: 30px;
+    border-radius: 15px;
+  }
+}
 </style>
