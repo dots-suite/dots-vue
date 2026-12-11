@@ -181,9 +181,10 @@ export default {
     const isSameCollection = [activeSearch?.collectionId, activeSearch?.activeCollectionId].includes(collectionId.value)
     const toggleValueId = ref(getToggleValueId(props.searchConfig, collectionConfig.value, isSameCollection ? activeSearch?.facets?.selected : {},
       store.state.search.toggleValueIds[collectionId.value]))
+    // Its buttons on the search home only: the navbar bar searches in the value chosen there, without them
     const toggleFacet = computed(() => {
       const conf = props.searchConfig?.facetToggle
-      if (toggleValueId.value == null) return null
+      if (!props.isEmbedded || toggleValueId.value == null) return null
       const values = conf.values.map(({ id, label }) => ({ id, label, selected: id === toggleValueId.value }))
       return { label: conf.label || conf.key, values }
     })
