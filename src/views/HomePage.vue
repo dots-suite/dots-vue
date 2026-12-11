@@ -529,10 +529,18 @@ export default {
 .home-search .collection-toc-area-header {
   border-radius: 6px 6px 0 0;
 }
-.home-search :deep(.navbar-search) {
+/* The query error included: the bar keeps its place and width */
+.home-search :deep(.navbar-search.is-embedded),
+.home-search :deep(.navbar-search.is-embedded.has-error) {
   padding: 20px;
   background-color: var(--default-bg-color);
   border-radius: 0 0 6px 6px;
+}
+/* From 1024px down the query error under the bar: room for it below */
+@media screen and (max-width: 1024px) {
+  .home-search :deep(.navbar-search.is-embedded.has-error) {
+    padding-bottom: 46px;
+  }
 }
 @media screen and (max-width: 640px) {
   .home-search .collection-toc-area-header {
@@ -541,8 +549,12 @@ export default {
   .home-search-title {
     font-size: 18px;
   }
-  .home-search :deep(.navbar-search) {
+  .home-search :deep(.navbar-search.is-embedded),
+  .home-search :deep(.navbar-search.is-embedded.has-error) {
     padding: 15px;
+  }
+  .home-search :deep(.navbar-search.is-embedded.has-error) {
+    padding-bottom: 41px;
   }
 }
 .collection-wrapper {
