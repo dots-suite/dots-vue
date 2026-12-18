@@ -215,6 +215,7 @@ import useMediaQuery from '@/composables/media-query'
 import { mergedResourceIds, resourceLabelOf } from '@/composables/merged-resources'
 import { facetIdOf, facetKeyOf, isFacetValueSelected } from '@/composables/facet-keys'
 import { fold } from '@/composables/search-highlight'
+import { getProjectFromPath } from '@/composables/utils.js'
 
 // Facets that do not come from the metadata: resources narrows the perimeter like collections
 const DEFAULT_FACET_LABELS = { resources: 'Ressources' }
@@ -643,7 +644,7 @@ export default {
         ...fragment,
         matchedForm,
         identifier: `${fragment.resource_id}::${fragment.passage_id}`,
-        projectIdentifier: pathIds[0],
+        projectIdentifier: getProjectFromPath(pathIds, fragment.parent_id),
         dublincore: { title: fragment.title, ...(fragment.metadata?.dublincore || {}) },
         extensions: fragment.metadata?.extensions || {},
         tei: fragment.metadata?.tei || {},
@@ -716,7 +717,7 @@ export default {
           identifier: bucket.resource_id || bucket.identifier || '—',
           // The row link needs the project, which the route carries when
           // VITE_APP_DOCUMENT_ROUTE_INCLUDE_PROJECT_ID is set (as in HomePage).
-          projectIdentifier: bucket.path_ids?.[0] ?? bucket.parent_id,
+          projectIdentifier: getProjectFromPath(bucket.path_ids, bucket.parent_id),
 
           hits: (bucket.hits || []).map(hit => {
             const normalizedHit = {
@@ -757,7 +758,7 @@ export default {
           ...item,
           ...item.fields,
           identifier: item.resource_id || item.identifier || '—',
-          projectIdentifier: item.path_ids?.[0] ?? item.parent_id,
+          projectIdentifier: getProjectFromPath(item.path_ids, item.parent_id),
           details: []
         }))
       }

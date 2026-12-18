@@ -116,7 +116,7 @@ import { fetchIndexedCollectionResources } from '@/composables/use-simple-search
 import { walkPath } from '@/composables/useTable.js'
 import ResourcesList from '@/components/ResourcesList.vue'
 import CollectionTOC from '@/components/CollectionTOC.vue'
-import { getSimpleObject } from '@/composables/utils.js'
+import { getProjectFromPath, getSimpleObject } from '@/composables/utils.js'
 import CollectionCardWithToc from '@/components/CollectionCardWithToc.vue'
 import CollectionHeader from '@/components/CollectionHeader.vue'
 import NavbarSearch from '@/components/NavbarSearch.vue'
@@ -405,8 +405,9 @@ export default {
     const asListRow = item => ({
       ...item,
       identifier: item.id ?? item.resource_id,
-      parent: item.parent_id,
-      projectIdentifier: item.path_ids?.[0] ?? item.parent_id
+      // The collection holding the resource: the index's parent_id is the parent of that collection
+      parent: item.path_ids?.at(-2) ?? item.parent_id,
+      projectIdentifier: getProjectFromPath(item.path_ids, item.parent_id)
     })
 
     const coversColumns = rows =>

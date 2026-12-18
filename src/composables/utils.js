@@ -66,6 +66,15 @@ export function getSimpleObject(obj, parentId, projId) {
   return simpleObject
 }
 
+// Project of a search hit, from its path_ids [DTS root, project, sub-collections…, resource]: the child of
+// the app root, as getProjectFromApi; the app root itself for a resource directly in it
+export function getProjectFromPath (pathIds, parentId) {
+  const appRootCollectionId = rootCollectionId || store.state.dtsRootCollectionId
+  const collectionIds = (pathIds ?? []).slice(0, -1)
+  const rootIndex = collectionIds.indexOf(appRootCollectionId)
+  return collectionIds[rootIndex + 1] ?? collectionIds[rootIndex] ?? parentId
+}
+
 // html and :root never match inside @scope, whose selectors stand below its root.
 // Rewritten to :scope, the collection variables still land on the root itself.
 function rootToScope (rules) {
